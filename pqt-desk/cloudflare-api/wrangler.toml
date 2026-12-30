@@ -1,0 +1,12 @@
+name = "pqt-desk-api"
+main = "api-worker.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "api-remote.pctq.id.vn", custom_domain = true }
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pqt-desk-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"

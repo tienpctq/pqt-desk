@@ -10,6 +10,7 @@
     "rendezvousServer": "remote.pctq.id.vn:25782",
     "relayServer": "remote.pctq.id.vn:26536",
     "publicKey": "KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=",
+    "apiServer": "https://api-remote.pctq.id.vn",
     "updateBaseUrl": "https://update-remote.pctq.id.vn"
   },
   "features": {

@@ -382,11 +382,12 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
 
 
 def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, pub_key: str):
-    print("\n==> [5/5] Khoa cung Server rieng Solare vao ma nguon")
+    print("\n==> [5/5] Khoa cung Server rieng Solare & API Server vao ma nguon")
     srv_cfg = cfg.get("server", {})
     rendezvous = rendezvous or srv_cfg.get("rendezvousServer", "")
     relay = relay or srv_cfg.get("relayServer", "")
     pub_key = pub_key or srv_cfg.get("publicKey", "")
+    api_server = srv_cfg.get("apiServer", "").strip()
 
     if not rendezvous or not pub_key:
         log_warn("Thieu RENDEZVOUS_SERVER hoac RS_PUB_KEY — bo qua khoa cung server!")
@@ -413,7 +414,7 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
         text,
     )
 
-    # Tu dong dien custom-rendezvous-server, relay-server va key khi khoi chay lan dau (an toan 100%)
+    # Tu dong dien custom-rendezvous-server, relay-server, api-server va key khi khoi chay lan dau (an toan 100%)
     marker = "/* PQT_DESK_SERVER */"
     if marker not in text:
         pattern = r'(pub\s+fn\s+load\s*\(\s*\)\s*->\s*Config\s*\{[\s\S]*?let\s+mut\s+(\w+)\b[\s\S]*?)(\n\s*\2\s*\n\s*\})'
@@ -426,6 +427,13 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
                 if relay
                 else ""
             )
+            api_block = (
+                f'        if {v}.options.get("api-server").map(|s| s.is_empty()).unwrap_or(true) {{\n'
+                f'            {v}.options.insert("api-server".to_owned(), "{api_server}".to_owned());\n'
+                '        }\n'
+                if api_server
+                else ""
+            )
             return (
                 m.group(1)
                 + f'\n        {marker}\n'
@@ -433,6 +441,7 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
                 + f'            {v}.options.insert("custom-rendezvous-server".to_owned(), "{rendezvous}".to_owned());\n'
                 + '        }\n'
                 + relay_block
+                + api_block
                 + f'        if {v}.options.get("key").map(|s| s.is_empty()).unwrap_or(true) {{\n'
                 + f'            {v}.options.insert("key".to_owned(), "{pub_key}".to_owned());\n'
                 + '        }'
@@ -444,7 +453,7 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
 
     if text != orig:
         config_rs.write_text(text, encoding="utf-8")
-        log_ok(f"Da khoa cung Server={rendezvous}, Relay={relay} vao config.rs (matches: {n1}/{n2}/{n3})")
+        log_ok(f"Da khoa cung Server={rendezvous}, Relay={relay}, API={api_server} vao config.rs (matches: {n1}/{n2}/{n3})")
     else:
         log_warn("Khong tim thay hang so RENDEZVOUS_SERVERS / RS_PUB_KEY trong config.rs")
 
