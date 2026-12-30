@@ -236,32 +236,36 @@ def patch_unattended_and_hide_cm(repo: Path, cfg: dict):
     if not patched_any:
         log_warn("Khong tim thay hook hide-cm trong src/ — se bo sung tuy chon hide-cm mac dinh trong config.rs")
 
-    # 2. Luon dat mac dinh tuy chon hide-cm=Y & enable-permanent-password trong config.rs
+    # 2. Luon dat mac dinh tuy chon hide-cm=Y & enable-permanent-password trong config.rs (an toan 100%)
     config_rs = repo / "libs" / "hbb_common" / "src" / "config.rs"
     if config_rs.exists():
         text = config_rs.read_text(encoding="utf-8", errors="ignore")
         marker = "/* PQT_DESK_DEFAULTS */"
         if marker not in text:
-            # Tim vi tri ket thuc ham Config::load() de chen gia tri mac dinh neu chua co
-            pattern = r'(pub\s+fn\s+load\s*\(\s*\)\s*->\s*Config\s*\{[\s\S]*?)(\n\s*c\s*\n\s*\})'
-            inject = (
-                f'\n        {marker}\n'
-                '        if c.options.get("hide-cm").is_none() {\n'
-                '            c.options.insert("hide-cm".to_owned(), "Y".to_owned());\n'
-                '        }\n'
-                '        if c.options.get("allow-hide-cm").is_none() {\n'
-                '            c.options.insert("allow-hide-cm".to_owned(), "Y".to_owned());\n'
-                '        }\n'
-                '        if c.options.get("verification-method").is_none() {\n'
-                '            c.options.insert("verification-method".to_owned(), "use-both-passwords".to_owned());\n'
-                '        }'
-            )
-            new_text, n = re.subn(pattern, lambda m: m.group(1) + inject + m.group(2), text, count=1)
+            # Chi chen khi khop chinh xac bien mutable `let mut <var> = ...` duoc tra ve o cuoi `fn load()`
+            pattern = r'(pub\s+fn\s+load\s*\(\s*\)\s*->\s*Config\s*\{[\s\S]*?let\s+mut\s+(\w+)\b[\s\S]*?)(\n\s*\2\s*\n\s*\})'
+            def _inject_defaults(m):
+                v = m.group(2)
+                return (
+                    m.group(1)
+                    + f'\n        {marker}\n'
+                    + f'        if {v}.options.get("hide-cm").is_none() {{\n'
+                    + f'            {v}.options.insert("hide-cm".to_owned(), "Y".to_owned());\n'
+                    + '        }\n'
+                    + f'        if {v}.options.get("allow-hide-cm").is_none() {{\n'
+                    + f'            {v}.options.insert("allow-hide-cm".to_owned(), "Y".to_owned());\n'
+                    + '        }\n'
+                    + f'        if {v}.options.get("verification-method").is_none() {{\n'
+                    + f'            {v}.options.insert("verification-method".to_owned(), "use-both-passwords".to_owned());\n'
+                    + '        }'
+                    + m.group(3)
+                )
+            new_text, n = re.subn(pattern, _inject_defaults, text, count=1)
             if n > 0:
                 config_rs.write_text(new_text, encoding="utf-8")
                 log_ok("Da dat mac dinh hide-cm=Y, allow-hide-cm=Y va use-both-passwords trong config.rs")
             else:
-                log_skip("Khong tim thay mau Config::load() de chen defaults")
+                log_skip("Khong tim thay mau mutable Config::load() — bo qua de dam bao bien dich Rust sach")
 
 
 def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, github_repo: str):
@@ -309,8 +313,8 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
         if not page.exists():
             continue
         text = page.read_text(encoding="utf-8", errors="ignore")
-        if "pqt_updater.dart" in text:
-            log_skip(f"Da gan hook PqtUpdater trong {page.name}")
+        if "pqt_updater.dart" in text or re.search(r"^\s*part\s+of\s+", text, re.M):
+            log_skip(f"Bo qua {page.name} (da gan hoac la file part)")
             continue
 
         import_stmt = "import 'package:flutter_hbb/utils/pqt_updater.dart';\n"
@@ -331,7 +335,13 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
         )
         new_text, n = re.subn(init_pattern, hook_code, text, count=1)
         if n > 0:
-            new_text = import_stmt + new_text
+            # Chen import ngay sau dong import cuoi cung trong file
+            imports = list(re.finditer(r"^import\s+['\"][^'\"]+['\"][^;]*;\s*$", new_text, re.M))
+            if imports:
+                pos = imports[-1].end()
+                new_text = new_text[:pos] + "\n" + import_stmt + new_text[pos:]
+            else:
+                new_text = import_stmt + new_text
             page.write_text(new_text, encoding="utf-8")
             log_ok(f"Da gan tu dong kiem tra cap nhat khi khoi dong trong {page.relative_to(repo)}")
             hooked_count += 1
@@ -372,27 +382,32 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
         text,
     )
 
-    # Tu dong dien custom-rendezvous-server, relay-server va key khi khoi chay lan dau
+    # Tu dong dien custom-rendezvous-server, relay-server va key khi khoi chay lan dau (an toan 100%)
     marker = "/* PQT_DESK_SERVER */"
     if marker not in text:
-        pattern = r'(pub\s+fn\s+load\s*\(\s*\)\s*->\s*Config\s*\{[\s\S]*?)(\n\s*c\s*\n\s*\})'
-        inject = (
-            f'\n        {marker}\n'
-            '        if c.options.get("custom-rendezvous-server").map(|s| s.is_empty()).unwrap_or(true) {\n'
-            f'            c.options.insert("custom-rendezvous-server".to_owned(), "{rendezvous}".to_owned());\n'
-            '        }\n'
-            + (
-                '        if c.options.get("relay-server").map(|s| s.is_empty()).unwrap_or(true) {\n'
-                f'            c.options.insert("relay-server".to_owned(), "{relay}".to_owned());\n'
+        pattern = r'(pub\s+fn\s+load\s*\(\s*\)\s*->\s*Config\s*\{[\s\S]*?let\s+mut\s+(\w+)\b[\s\S]*?)(\n\s*\2\s*\n\s*\})'
+        def _inject_server(m):
+            v = m.group(2)
+            relay_block = (
+                f'        if {v}.options.get("relay-server").map(|s| s.is_empty()).unwrap_or(true) {{\n'
+                f'            {v}.options.insert("relay-server".to_owned(), "{relay}".to_owned());\n'
                 '        }\n'
                 if relay
                 else ""
             )
-            + '        if c.options.get("key").map(|s| s.is_empty()).unwrap_or(true) {\n'
-            f'            c.options.insert("key".to_owned(), "{pub_key}".to_owned());\n'
-            '        }'
-        )
-        text, n3 = re.subn(pattern, lambda m: m.group(1) + inject + m.group(2), text, count=1)
+            return (
+                m.group(1)
+                + f'\n        {marker}\n'
+                + f'        if {v}.options.get("custom-rendezvous-server").map(|s| s.is_empty()).unwrap_or(true) {{\n'
+                + f'            {v}.options.insert("custom-rendezvous-server".to_owned(), "{rendezvous}".to_owned());\n'
+                + '        }\n'
+                + relay_block
+                + f'        if {v}.options.get("key").map(|s| s.is_empty()).unwrap_or(true) {{\n'
+                + f'            {v}.options.insert("key".to_owned(), "{pub_key}".to_owned());\n'
+                + '        }'
+                + m.group(3)
+            )
+        text, n3 = re.subn(pattern, _inject_server, text, count=1)
     else:
         n3 = 0
 
