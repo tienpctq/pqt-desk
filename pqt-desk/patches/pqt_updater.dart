@@ -203,6 +203,7 @@ class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = '__PQT_APP_NAME__';
   static const String currentVersion = '__PQT_APP_VERSION__';
+  static const String updateBaseUrl = '__PQT_UPDATE_BASE_URL__';
   static const String githubRepo = '__PQT_GITHUB_REPO__';
 
   static const Color brandTeal = Color(0xFF006B61);
@@ -273,9 +274,11 @@ class PqtUpdater {
     if (silent && _checkedThisSession) return;
     if (_isChecking) return;
 
-    if (githubRepo.isEmpty || githubRepo.startsWith('__')) {
+    final hasPrimary = updateBaseUrl.isNotEmpty && !updateBaseUrl.startsWith('__');
+    final hasGithub = githubRepo.isNotEmpty && !githubRepo.startsWith('__');
+    if (!hasPrimary && !hasGithub) {
       if (!silent && context.mounted) {
-        _showInfoSnack(context, 'Chưa cấu hình kho GitHub cập nhật.');
+        _showInfoSnack(context, 'Chưa cấu hình nguồn kiểm tra cập nhật.');
       }
       return;
     }
@@ -351,6 +354,25 @@ class PqtUpdater {
   }
 
   static Future<PqtUpdateInfo?> _fetchLatestUpdateInfo() async {
+    final platform = currentPlatformKey();
+
+    // 1. Nguon chinh: Cloudflare Worker proxy tren ten mien rieng (tranh chan GitHub & rate-limit IP NAT)
+    final base = updateBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (base.isNotEmpty && !base.startsWith('__')) {
+      final manifest = await _fetchJson('$base/update-manifest.json');
+      if (manifest != null) {
+        final info = buildUpdateInfoFromManifest(
+          manifest: manifest,
+          currentVersion: currentVersion,
+          platform: platform,
+          baseUrl: base,
+        );
+        if (info != null) return info;
+      }
+    }
+
+    // 2. Nguon du phong (Fallback): GitHub Releases API truc tiep
+    if (githubRepo.isEmpty || githubRepo.startsWith('__')) return null;
     final release = await _fetchJson(
       'https://api.github.com/repos/$githubRepo/releases/latest',
       accept: 'application/vnd.github+json',
@@ -379,9 +401,76 @@ class PqtUpdater {
     return buildUpdateInfo(
       release: release,
       currentVersion: currentVersion,
-      platform: currentPlatformKey(),
+      platform: platform,
       manifest: manifest,
       sha256Map: sha256Map,
+    );
+  }
+
+  static PqtUpdateInfo? buildUpdateInfoFromManifest({
+    required Map<String, dynamic> manifest,
+    required String currentVersion,
+    required String platform,
+    String baseUrl = '',
+  }) {
+    final rawTag = (manifest['version'] as String?) ??
+        (manifest['tag_name'] as String? ?? '');
+    final latestVer = normalizeVersion(rawTag);
+    if (latestVer.isEmpty) return null;
+
+    final tagName = (manifest['tag_name'] as String? ?? '').trim().isNotEmpty
+        ? (manifest['tag_name'] as String).trim()
+        : 'v$latestVer';
+
+    String? assetName;
+    String? downloadUrl;
+    String? expectedSha256;
+    int? assetSize;
+
+    final manifestAssets = manifest['assets'];
+    if (manifestAssets is Map<String, dynamic>) {
+      final platformEntry = manifestAssets[platform];
+      if (platformEntry is Map<String, dynamic>) {
+        final rawName = (platformEntry['name'] as String? ?? '').trim();
+        if (rawName.isNotEmpty) assetName = rawName;
+
+        final rawUrl = (platformEntry['download_url'] as String? ?? '').trim();
+        if (rawUrl.isNotEmpty) {
+          downloadUrl = rawUrl;
+        } else if (baseUrl.isNotEmpty && assetName != null) {
+          final cleanBase = baseUrl.replaceAll(RegExp(r'/+$'), '');
+          downloadUrl =
+              '$cleanBase/download/${Uri.encodeComponent(tagName)}/${Uri.encodeComponent(assetName)}';
+        }
+
+        final sha = (platformEntry['sha256'] as String? ?? '').trim().toLowerCase();
+        if (_isValidSha256(sha)) {
+          expectedSha256 = sha;
+        }
+        final rawSize = platformEntry['size'];
+        if (rawSize is int) assetSize = rawSize;
+      }
+    }
+
+    final releaseTitle = (manifest['release_title'] as String? ?? '').trim();
+    final notes = (manifest['release_notes'] as String? ?? '').trim();
+    final minVersion = normalizeVersion(manifest['min_version'] as String? ?? '');
+    final mandatoryByFlag = manifest['mandatory'] == true;
+    final mandatoryByMinVer =
+        minVersion.isNotEmpty && isNewerVersion(minVersion, currentVersion);
+    final mandatoryByMarker =
+        hasMandatoryMarker(releaseTitle) || hasMandatoryMarker(notes);
+
+    return PqtUpdateInfo(
+      version: latestVer,
+      releaseNotes: notes,
+      downloadUrl: downloadUrl,
+      assetName: assetName,
+      expectedSha256: expectedSha256,
+      htmlUrl: (manifest['html_url'] as String?) ??
+          (baseUrl.isNotEmpty ? baseUrl : null),
+      mandatory: mandatoryByFlag || mandatoryByMinVer || mandatoryByMarker,
+      fileSize: assetSize,
     );
   }
 

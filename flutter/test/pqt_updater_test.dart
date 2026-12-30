@@ -108,5 +108,39 @@ void main() {
       expect(infoOptional!.mandatory, isFalse);
       expect(infoOptional.expectedSha256, winSha);
     });
+
+    test('builds update info from direct Cloudflare Worker manifest', () {
+      const winSha =
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      final info = PqtUpdater.buildUpdateInfoFromManifest(
+        manifest: {
+          'version': '1.0.2',
+          'tag_name': 'v1.0.2',
+          'mandatory': true,
+          'release_notes': 'Proxy update test',
+          'assets': {
+            'windows_x64': {
+              'name': 'PQT-Desk-v1.0.2-x86_64.exe',
+              'sha256': winSha,
+              'size': 25000000,
+              'download_url':
+                  'https://update-remote.pctq.id.vn/download/v1.0.2/PQT-Desk-v1.0.2-x86_64.exe',
+            },
+          },
+        },
+        currentVersion: '1.0.1',
+        platform: 'windows_x64',
+        baseUrl: 'https://update-remote.pctq.id.vn',
+      );
+      expect(info, isNotNull);
+      expect(info!.version, '1.0.2');
+      expect(info.mandatory, isTrue);
+      expect(info.expectedSha256, winSha);
+      expect(
+        info.downloadUrl,
+        'https://update-remote.pctq.id.vn/download/v1.0.2/PQT-Desk-v1.0.2-x86_64.exe',
+      );
+      expect(info.fileSize, 25000000);
+    });
   });
 }

@@ -1,0 +1,11 @@
+name = "pqt-desk-update-proxy"
+main = "update-proxy-worker.js"
+compatibility_date = "2026-01-01"
+
+routes = [
+  { pattern = "update-remote.pctq.id.vn", custom_domain = true }
+]
+
+[vars]
+GITHUB_REPO = "tienpctq/pqt-desk"
+CACHE_TTL_SEC = "300"

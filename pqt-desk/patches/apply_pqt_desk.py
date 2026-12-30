@@ -275,6 +275,7 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
         return
 
     app_name = cfg.get("appDisplayName", "PQT Desk")
+    update_base_url = cfg.get("server", {}).get("updateBaseUrl", "https://update-remote.pctq.id.vn").strip()
     src_updater = pqt_dir / "patches" / "pqt_updater.dart"
     dest_updater = repo / "flutter" / "lib" / "utils" / "pqt_updater.dart"
 
@@ -288,6 +289,7 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
 
     updater_code = updater_code.replace("__PQT_APP_NAME__", app_name)
     updater_code = updater_code.replace("__PQT_APP_VERSION__", pqt_version)
+    updater_code = updater_code.replace("__PQT_UPDATE_BASE_URL__", update_base_url)
     updater_code = updater_code.replace("__PQT_GITHUB_REPO__", github_repo)
     updater_code = re.sub(
         r"static const String appName\s*=\s*'[^']*';",
@@ -301,6 +303,13 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
         updater_code,
         count=1,
     )
+    if update_base_url:
+        updater_code = re.sub(
+            r"static const String updateBaseUrl\s*=\s*'[^']*';",
+            f"static const String updateBaseUrl = '{update_base_url}';",
+            updater_code,
+            count=1,
+        )
     if github_repo:
         updater_code = re.sub(
             r"static const String githubRepo\s*=\s*'[^']*';",
@@ -310,7 +319,7 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
         )
     dest_updater.parent.mkdir(parents=True, exist_ok=True)
     dest_updater.write_text(updater_code, encoding="utf-8")
-    log_ok(f"Da cap nhat pqt_updater.dart (v{pqt_version}, repo={github_repo or 'giu nguyen'})")
+    log_ok(f"Da cap nhat pqt_updater.dart (v{pqt_version}, primary={update_base_url}, fallback={github_repo or 'giu nguyen'})")
 
     # 1. Vo hieu hoa check update ve api.rustdesk.com de khong bi de nghi ghi de ve ban RustDesk goc
     for rs_file in (repo / "src").rglob("*.rs"):
