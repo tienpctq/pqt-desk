@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Monitor outer bezel -->
+  <rect x="36" y="76" width="440" height="304" rx="46" ry="46" fill="#006B61" stroke="#003E3A" stroke-width="26"/>
+  <!-- Monitor neck & stand -->
+  <rect x="218" y="384" width="76" height="46" fill="#003E3A"/>
+  <rect x="150" y="422" width="212" height="32" rx="16" ry="16" fill="#003E3A"/>
+  <!-- Bold PQT text -->
+  <text x="256" y="274" text-anchor="middle" font-family="Arial Black, Segoe UI, Helvetica, sans-serif" font-weight="900" font-size="162" letter-spacing="-4" fill="#FFFFFF">PQT</text>
+  <!-- Signal arcs above cursor -->
+  <path d="M 392 318 A 34 34 0 0 1 424 346" fill="none" stroke="#F5B400" stroke-width="12" stroke-linecap="round"/>
+  <path d="M 390 294 A 58 58 0 0 1 446 346" fill="none" stroke="#F5B400" stroke-width="12" stroke-linecap="round"/>
+  <!-- Golden pointer cursor -->
+  <polygon points="384,334 402,464 431,434 470,418" fill="#F5B400" stroke="#003E3A" stroke-width="16" stroke-linejoin="round"/>
+</svg>

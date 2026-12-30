@@ -1,0 +1,69 @@
+# Workflow phat hanh phien ban moi cho PQT Desk (tu dong kich hoat thong bao Cap nhat tren tat ca may da cai!)
+# Cach dung:
+#   1. Dat file nay vao thu muc .github/workflows/pqt-publish-release.yml trong repo fork cua ban.
+#   2. Sau khi flutter-build.yml build xong (tao ban nhap nightly / artifacts), vao tab Actions ->
+#      chon "Publish PQT Desk Release" -> bam Run workflow -> nhap so phien ban (vd: v1.0.0, v1.0.1) va ghi chu!
+#   3. Ngay khi Release moi duoc dang, tat ca may da cai PQT Desk phien ban cu hon se tu dong hien thong bao Cap nhat!
+
+name: Publish PQT Desk Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Số phiên bản phát hành (vd: 1.0.0, 1.0.1)"
+        required: true
+        default: "1.0.0"
+      release_notes:
+        description: "Nội dung cập nhật hiển thị cho người dùng"
+        required: false
+        default: "Cải thiện giao diện PQT Desk, tối ưu kết nối và sửa lỗi."
+      source_tag:
+        description: "Tag chứa file build từ flutter-build.yml (mặc định: nightly)"
+        required: false
+        default: "nightly"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy built installers from nightly and publish versioned Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.event.inputs.version }}
+          NOTES: ${{ github.event.inputs.release_notes }}
+          SRC_TAG: ${{ github.event.inputs.source_tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="v${VERSION#v}"
+          mkdir -p release_assets
+          echo "Downloading built assets from release '$SRC_TAG'..."
+          gh release download "$SRC_TAG" --repo "$REPO" --dir release_assets --pattern "*.exe" --pattern "*.apk" --pattern "*.dmg" --pattern "*.deb" || true
+
+          # Doi ten file cai dat sang PQT-Desk-vX.Y.Z-... cho dep va dong bo
+          cd release_assets
+          for f in *; do
+            [ -f "$f" ] || continue
+            new_name=$(echo "$f" | sed -E "s/^rustdesk/PQT-Desk-${TAG}/I")
+            if [ "$f" != "$new_name" ]; then
+              mv "$f" "$new_name"
+            fi
+          done
+          ls -la
+
+          if [ -z "$(ls -A .)" ]; then
+            echo "Khong tim thay file cai dat nao trong release '$SRC_TAG'. Hay chay Flutter Nightly Build truoc!"
+            exit 1
+          fi
+
+          # Xoa tag cu neu trung ten, sau do phat hanh ban chinh thuc (latest)
+          gh release delete "$TAG" --repo "$REPO" --yes 2>/dev/null || true
+          gh release create "$TAG" ./* \
+            --repo "$REPO" \
+            --title "PQT Desk $TAG" \
+            --notes "$NOTES" \
+            --latest
+          echo "Da phat hanh thanh cong PQT Desk $TAG! Cac may da cai se tu dong nhan duoc thong bao cap nhat."
