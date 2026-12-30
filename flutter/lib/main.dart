@@ -166,10 +166,31 @@ void runMainApp(bool startService) async {
     if (handledByUniLinks || handleUriLink(cmdArgs: kBootArgs)) {
       windowManager.hide();
     } else {
-      windowManager.show();
+      await windowManager.show();
       windowManager.focus();
       // Move registration of active main window here to prevent from async visible check.
       rustDeskWinManager.registerActiveWindow(kWindowMainId);
+      if (isWindows) {
+        // Re-sync frame metrics after the first frame on mixed-DPI multi-monitor setups.
+        Future.delayed(const Duration(milliseconds: 350), () async {
+          if (!await windowManager.isMaximized() &&
+              !await windowManager.isFullScreen()) {
+            final cur = await windowManager.getSize(
+                ignoreDevicePixelRatio: true);
+            if (cur.width > 100 && cur.height > 100) {
+              await windowManager.setSize(
+                Size(cur.width, cur.height + 1),
+                ignoreDevicePixelRatio: true,
+              );
+              await Future.delayed(const Duration(milliseconds: 50));
+              await windowManager.setSize(
+                cur,
+                ignoreDevicePixelRatio: true,
+              );
+            }
+          }
+        });
+      }
     }
     windowManager.setOpacity(1);
     windowManager.setTitle(getWindowName());

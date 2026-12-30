@@ -15,6 +15,14 @@ on:
         description: "Build thêm file cài đặt Android (.apk arm64)"
         type: boolean
         default: false
+      mandatory_update:
+        description: "Bắt buộc cập nhật (người dùng không thể bỏ qua hoặc bấm Để sau)"
+        type: boolean
+        default: false
+      min_version:
+        description: "Phiên bản tối thiểu bắt buộc nâng cấp (tùy chọn, vd: 1.0.1)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -322,6 +330,67 @@ jobs:
           pattern: PQT-Desk-*
           path: ./dist
           merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt & update-manifest.json
+        env:
+          VERSION: ${{ inputs.pqt_version }}
+          NOTES: ${{ inputs.release_notes }}
+          MANDATORY: ${{ inputs.mandatory_update }}
+          MIN_VERSION: ${{ inputs.min_version }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          dist = Path("./dist")
+          version = os.environ["VERSION"].strip().lstrip("vV")
+          notes = os.environ.get("NOTES", "").strip()
+          mandatory = os.environ.get("MANDATORY", "false").lower() == "true"
+          min_version = os.environ.get("MIN_VERSION", "").strip().lstrip("vV")
+
+          sums_lines = []
+          assets_manifest = {}
+
+          for path in sorted(dist.iterdir()):
+              if not path.is_file():
+                  continue
+              h = hashlib.sha256()
+              with path.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              digest = h.hexdigest()
+              sums_lines.append(f"{digest}  {path.name}")
+
+              lower = path.name.lower()
+              entry = {
+                  "name": path.name,
+                  "sha256": digest,
+                  "size": path.stat().st_size,
+              }
+              if lower.endswith(".exe") and "x86_64" in lower:
+                  assets_manifest["windows_x64"] = entry
+              elif lower.endswith(".apk") and ("aarch64" in lower or "arm64" in lower):
+                  assets_manifest["android_arm64"] = entry
+
+          (dist / "SHA256SUMS.txt").write_text("\n".join(sums_lines) + "\n", encoding="utf-8")
+          manifest = {
+              "version": version,
+              "mandatory": mandatory,
+              "min_version": min_version,
+              "release_notes": notes,
+              "assets": assets_manifest,
+          }
+          (dist / "update-manifest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print("Generated SHA256SUMS.txt:")
+          print((dist / "SHA256SUMS.txt").read_text(encoding="utf-8"))
+          print("Generated update-manifest.json:")
+          print((dist / "update-manifest.json").read_text(encoding="utf-8"))
+          PY
 
       - name: Publish GitHub Release
         env:

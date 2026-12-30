@@ -278,17 +278,39 @@ def patch_auto_updater(repo: Path, pqt_dir: Path, cfg: dict, pqt_version: str, g
     src_updater = pqt_dir / "patches" / "pqt_updater.dart"
     dest_updater = repo / "flutter" / "lib" / "utils" / "pqt_updater.dart"
 
-    if not src_updater.exists():
-        log_warn(f"Khong tim thay {src_updater}")
+    if dest_updater.exists():
+        updater_code = dest_updater.read_text(encoding="utf-8")
+    elif src_updater.exists():
+        updater_code = src_updater.read_text(encoding="utf-8")
+    else:
+        log_warn(f"Khong tim thay {dest_updater} hoac {src_updater}")
         return
 
-    updater_code = src_updater.read_text(encoding="utf-8")
     updater_code = updater_code.replace("__PQT_APP_NAME__", app_name)
     updater_code = updater_code.replace("__PQT_APP_VERSION__", pqt_version)
     updater_code = updater_code.replace("__PQT_GITHUB_REPO__", github_repo)
+    updater_code = re.sub(
+        r"static const String appName\s*=\s*'[^']*';",
+        f"static const String appName = '{app_name}';",
+        updater_code,
+        count=1,
+    )
+    updater_code = re.sub(
+        r"static const String currentVersion\s*=\s*'[^']*';",
+        f"static const String currentVersion = '{pqt_version}';",
+        updater_code,
+        count=1,
+    )
+    if github_repo:
+        updater_code = re.sub(
+            r"static const String githubRepo\s*=\s*'[^']*';",
+            f"static const String githubRepo = '{github_repo}';",
+            updater_code,
+            count=1,
+        )
     dest_updater.parent.mkdir(parents=True, exist_ok=True)
     dest_updater.write_text(updater_code, encoding="utf-8")
-    log_ok(f"Da cai dat pqt_updater.dart (v{pqt_version}, repo={github_repo})")
+    log_ok(f"Da cap nhat pqt_updater.dart (v{pqt_version}, repo={github_repo or 'giu nguyen'})")
 
     # 1. Vo hieu hoa check update ve api.rustdesk.com de khong bi de nghi ghi de ve ban RustDesk goc
     for rs_file in (repo / "src").rglob("*.rs"):
