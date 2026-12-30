@@ -202,7 +202,7 @@ class PqtSha256Sink {
 class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = 'PQT Desk';
-  static const String currentVersion = '1.0.1';
+  static const String currentVersion = '1.0.2';
   static const String updateBaseUrl = 'https://update-remote.pctq.id.vn';
   static const String githubRepo = 'tienpctq/pqt-desk';
 
