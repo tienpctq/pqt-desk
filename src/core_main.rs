@@ -72,6 +72,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     let mut _is_quick_support = false;
     let mut _is_flutter_invoke_new_connection = false;
     let mut no_server = false;
+    let mut no_auto_start_service = false;
     let mut arg_exe = Default::default();
     for arg in std::env::args() {
         if i == 0 {
@@ -100,6 +101,8 @@ pub fn core_main() -> Option<CoreMainAction> {
                 _is_quick_support = true;
             } else if arg == "--no-server" {
                 no_server = true;
+            } else if arg == "--no-auto-start-service" {
+                no_auto_start_service = true;
             } else {
                 args.push(arg);
             }
@@ -113,6 +116,15 @@ pub fn core_main() -> Option<CoreMainAction> {
         // We can use `crate::check_process("--server", false)` on Windows.
         // Because `--server` process is the System user's process. We can't get the arguments in `check_process()`.
         // We can assume that self service running means the server is also running on Windows.
+        #[cfg(target_os = "windows")]
+        if !no_auto_start_service
+            && crate::platform::is_cur_exe_the_installed()
+            && !config::is_outgoing_only()
+            && (config::Config::get_option("stop-service") == "Y"
+                || !crate::platform::is_self_service_running())
+        {
+            crate::platform::install_service();
+        }
         #[cfg(target_os = "windows")]
         let should_check_start_tray = crate::platform::is_self_service_running()
             && crate::platform::is_cur_exe_the_installed();

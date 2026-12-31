@@ -1,6 +1,7 @@
 use hbb_common::config::Config;
 use serde::Deserialize;
 
+pub const DISPLAY_APP_NAME: &str = "PQT Desk";
 pub const DEFAULT_RENDEZVOUS_SERVER: &str = "remote.pctq.id.vn:25782";
 pub const DEFAULT_RELAY_SERVER: &str = "remote.pctq.id.vn:26536";
 pub const DEFAULT_API_SERVER: &str = "https://api-remote.pctq.id.vn";
