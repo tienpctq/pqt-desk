@@ -133,7 +133,10 @@ class ServerModel with ChangeNotifier {
   WeakReference<FFI> parent;
 
   bool get _hasPendingApproval => _clients.any((c) => !c.authorized);
-  bool get _shouldShowCm => !hideCm || _hasPendingApproval;
+  bool get _hasVoiceCallActivity =>
+      _clients.any((c) => c.inVoiceCall || c.incomingVoiceCall);
+  bool get _shouldShowCm =>
+      !hideCm || _hasPendingApproval || _hasVoiceCallActivity;
 
   ServerModel(this.parent) {
     _emptyIdShow = translate("Generating ...");
@@ -774,15 +777,20 @@ class ServerModel with ChangeNotifier {
       if (index != -1) {
         _clients[index].inVoiceCall = client.inVoiceCall;
         _clients[index].incomingVoiceCall = client.incomingVoiceCall;
-        if (client.incomingVoiceCall) {
-          if (isAndroid) {
+        if (client.incomingVoiceCall || client.inVoiceCall) {
+          if (isAndroid && client.incomingVoiceCall) {
             showVoiceCallDialog(client);
-          } else {
-            // Has incoming phone call, let's set the window on top.
-            Future.delayed(Duration.zero, () {
+          } else if (desktopType == DesktopType.cm) {
+            // Keep voice-call indicator / accept controls clearly visible on the controlled desktop.
+            Future.delayed(Duration.zero, () async {
+              await showCmWindow();
               windowOnTop(null);
             });
           }
+        } else if (desktopType == DesktopType.cm && !_shouldShowCm) {
+          Future.delayed(Duration.zero, () async {
+            await hideCmWindow();
+          });
         }
         notifyListeners();
       }

@@ -2952,22 +2952,85 @@ class _VoiceCallMenu extends StatelessWidget {
 
     return Obx(
       () {
+        final isCamera = ffi.connType == ConnType.viewCamera;
         switch (ffi.chatModel.voiceCallStatus.value) {
           case VoiceCallStatus.waitingForResponse:
-            return buildCallWaiting(context);
+            return isCamera
+                ? _buildCameraVoicePill(
+                    context,
+                    label: 'Đang gọi...',
+                    icon: Icons.phone_in_talk_rounded,
+                    color: _ToolbarTheme.redColor,
+                    tooltip: 'Hủy đàm thoại',
+                    onPressed: () =>
+                        bind.sessionCloseVoiceCall(sessionId: ffi.sessionId),
+                  )
+                : buildCallWaiting(context);
           case VoiceCallStatus.connected:
             return _IconSubmenuButton(
-              tooltip: 'Voice call',
+              tooltip: 'Đang đàm thoại (bấm chọn micro / kết thúc)',
               svg: 'assets/voice_call.svg',
-              color: _ToolbarTheme.blueColor,
-              hoverColor: _ToolbarTheme.hoverBlueColor,
+              color: const Color(0xFF16A34A),
+              hoverColor: const Color(0xFF15803D),
               menuChildrenGetter: menuChildrenGetter,
               ffi: ffi,
             );
           default:
+            if (isCamera &&
+                bind.mainGetBuildinOption(key: kOptionHideToolbarVoiceCall) !=
+                    'Y') {
+              return _buildCameraVoicePill(
+                context,
+                label: 'Đàm thoại',
+                icon: Icons.mic_rounded,
+                color: const Color(0xFF006B61),
+                tooltip: 'Bấm để đàm thoại 2 chiều',
+                onPressed: () =>
+                    bind.sessionRequestVoiceCall(sessionId: ffi.sessionId),
+              );
+            }
             return Offstage();
         }
       },
+    );
+  }
+
+  Widget _buildCameraVoicePill(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(4),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(4),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 14, color: Colors.white),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

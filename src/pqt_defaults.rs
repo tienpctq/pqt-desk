@@ -61,6 +61,15 @@ pub fn should_strip_rendezvous_token(rendezvous_server: &str) -> bool {
         && rendezvous_server.eq_ignore_ascii_case(DEFAULT_RENDEZVOUS_SERVER)
 }
 
+pub const OPTION_AUTO_ACCEPT_VOICE_CALL: &str = "allow-auto-accept-voice-call";
+
+pub fn allow_auto_accept_voice_call() -> bool {
+    hbb_common::config::option2bool(
+        OPTION_AUTO_ACCEPT_VOICE_CALL,
+        &Config::get_option(OPTION_AUTO_ACCEPT_VOICE_CALL),
+    )
+}
+
 pub fn hide_cm() -> bool {
     use hbb_common::password_security::{approve_mode, permanent_enabled, ApproveMode};
     approve_mode() != ApproveMode::Click
