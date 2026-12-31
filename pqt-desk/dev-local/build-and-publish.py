@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 PQT Desk Fast Local Release Builder & Publisher
-Builds Windows x64 self-extracting installer locally (~1.5-2 min for Flutter UI changes),
-generates SHA256SUMS.txt + update-manifest.json, uploads to GitHub Releases using the
-existing Git Credential Manager token, and immediately refreshes Cloudflare cache at
-https://update-remote.pctq.id.vn/refresh.
+Builds Windows x64 self-extracting installer locally (~1-1.5 min for Flutter UI changes),
+uses fast Brotli compression (-l 4) + atomic Draft->Upload->Publish release flow so
+Cloudflare NEVER caches an incomplete release, and emits [PQT_PROGRESS] markers for
+PQT Desk Dev Studio's visual progress bar.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,6 +26,11 @@ from pathlib import Path
 
 def log(msg: str):
     print(msg, flush=True)
+
+
+def progress(pct: int, label: str):
+    pct = max(0, min(100, int(pct)))
+    print(f"[PQT_PROGRESS] {pct}|{label}", flush=True)
 
 
 def run_cmd(cmd: list[str], cwd: Path, env: dict | None = None):
@@ -67,29 +73,67 @@ def get_github_token() -> str:
     )
 
 
-def update_version_files(repo: Path, version: str, github_repo: str):
+def update_version_files(
+    repo: Path,
+    version: str,
+    github_repo: str,
+    cloudflare_url: str,
+    full_patch: bool,
+):
+    progress(8, f"Đang cập nhật số phiên bản v{version}...")
     cfg_path = repo / "pqt-desk" / "pqt-config.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     cfg["appVersion"] = version
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    # Dong bo phien ban vao flutter/lib/utils/pqt_updater.dart (va patcher)
-    patcher = repo / "pqt-desk" / "patches" / "apply_pqt_desk.py"
-    run_cmd(
-        [
-            sys.executable,
-            str(patcher),
-            "--repo",
-            str(repo),
-            "--pqt-dir",
-            str(repo / "pqt-desk"),
-            "--version",
-            version,
-            "--github-repo",
-            github_repo,
-        ],
-        cwd=repo,
-    )
+    app_name = cfg.get("appDisplayName", "PQT Desk")
+    updater_path = repo / "flutter" / "lib" / "utils" / "pqt_updater.dart"
+    if updater_path.exists():
+        text = updater_path.read_text(encoding="utf-8")
+        text = re.sub(
+            r"static const String appName\s*=\s*'[^']*';",
+            f"static const String appName = '{app_name}';",
+            text,
+            count=1,
+        )
+        text = re.sub(
+            r"static const String currentVersion\s*=\s*'[^']*';",
+            f"static const String currentVersion = '{version}';",
+            text,
+            count=1,
+        )
+        text = re.sub(
+            r"static const String updateBaseUrl\s*=\s*'[^']*';",
+            f"static const String updateBaseUrl = '{cloudflare_url.rstrip('/')}';",
+            text,
+            count=1,
+        )
+        text = re.sub(
+            r"static const String githubRepo\s*=\s*'[^']*';",
+            f"static const String githubRepo = '{github_repo}';",
+            text,
+            count=1,
+        )
+        updater_path.write_text(text, encoding="utf-8")
+        log(f"  [OK] Da cap nhat pqt-config.json & pqt_updater.dart -> v{version}")
+
+    if full_patch:
+        patcher = repo / "pqt-desk" / "patches" / "apply_pqt_desk.py"
+        run_cmd(
+            [
+                sys.executable,
+                str(patcher),
+                "--repo",
+                str(repo),
+                "--pqt-dir",
+                str(repo / "pqt-desk"),
+                "--version",
+                version,
+                "--github-repo",
+                github_repo,
+            ],
+            cwd=repo,
+        )
 
 
 def seed_release_native_base(repo: Path, rebuild_rust: bool) -> Path:
@@ -98,6 +142,7 @@ def seed_release_native_base(repo: Path, rebuild_rust: bool) -> Path:
     release_dll = repo / "target" / "release" / "librustdesk.dll"
 
     if rebuild_rust:
+        progress(15, "Đang biên dịch lại lõi Rust Release (cargo build --release)...")
         log("\n==> [1/5] Bien dich lai loi Rust Release (cargo build --release)...")
         run_cmd(
             [
@@ -119,7 +164,7 @@ def seed_release_native_base(repo: Path, rebuild_rust: bool) -> Path:
             shutil.copy2(vd_dll, base_dir / "dylib_virtual_display.dll")
         return base_dir
 
-    # Che do Build nhanh: tim bo DLL Release co san (uu tien ban moi nhat co data/app.so)
+    progress(15, "Đang chuẩn bị lõi Rust Release có sẵn (bỏ qua build Rust)...")
     candidates: list[Path] = []
     if release_dll.exists():
         candidates.append(release_dll.parent)
@@ -135,10 +180,9 @@ def seed_release_native_base(repo: Path, rebuild_rust: bool) -> Path:
     if (base_dir / "librustdesk.dll").exists():
         candidates.append(base_dir)
 
-    # Chon nguon co librustdesk.dll moi nhat
     if candidates:
         best = max(candidates, key=lambda d: (d / "librustdesk.dll").stat().st_mtime)
-        log(f"\n==> [1/5] Che do Build nhanh: su dung loi Rust Release co san tu {best}")
+        log(f"\n==> [1/5] Che do Build nhanh: dung loi Rust Release co san tu {best}")
         if best.resolve() != base_dir.resolve():
             for fname in ("librustdesk.dll", "dylib_virtual_display.dll", "WindowInjection.dll"):
                 src = best / fname
@@ -150,34 +194,40 @@ def seed_release_native_base(repo: Path, rebuild_rust: bool) -> Path:
                 if usb_dst.exists():
                     shutil.rmtree(usb_dst)
                 shutil.copytree(usb_src, usb_dst)
-        # CMakeLists.txt cua Flutter Windows copy ../../target/release/librustdesk.dll khi build Release
         release_dll.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(base_dir / "librustdesk.dll", release_dll)
         return base_dir
 
-    # Neu chua co bat ky ban Release nao tren may -> tu dong build Rust Release 1 lan
     log("\n==> [1/5] Chua co ban Rust Release tren may -> Tu dong bien dich Rust Release (lan dau)...")
     return seed_release_native_base(repo, rebuild_rust=True)
 
 
-def build_and_pack_windows(repo: Path, base_dir: Path, version: str) -> Path:
+def build_and_pack_windows(
+    repo: Path,
+    base_dir: Path,
+    version: str,
+    compression_level: int,
+) -> Path:
     flutter_dir = repo / "flutter"
+    progress(28, "Đang biên dịch giao diện Flutter Windows Release...")
     log("\n==> [2/5] Bien dich giao dien Flutter Windows Release...")
+    t0 = time.time()
     flutter_cmd = ["flutter.bat", "build", "windows", "--release"]
     if (flutter_dir / ".dart_tool" / "package_config.json").exists():
         flutter_cmd.append("--no-pub")
     run_cmd(flutter_cmd, cwd=flutter_dir)
+    log(f"  [OK] Flutter Release xong trong {time.time() - t0:.1f}s")
 
     release_out = flutter_dir / "build" / "windows" / "x64" / "runner" / "Release"
     if not (release_out / "rustdesk.exe").exists():
         raise RuntimeError(f"Khong tim thay {release_out / 'rustdesk.exe'}")
 
+    progress(60, "Đang chuẩn bị gói tệp cài đặt & biểu tượng PQT Desk...")
     stage_dir = repo / "target" / "pqt_pack_stage"
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     shutil.copytree(release_out, stage_dir)
 
-    # Bo sung cac DLL native / driver phu tro
     for fname in ("librustdesk.dll", "dylib_virtual_display.dll", "WindowInjection.dll"):
         src = base_dir / fname
         if src.exists() and not (stage_dir / fname).exists():
@@ -186,20 +236,13 @@ def build_and_pack_windows(repo: Path, base_dir: Path, version: str) -> Path:
     if usb_src.is_dir() and not (stage_dir / "usbmmidd_v2").exists():
         shutil.copytree(usb_src, stage_dir / "usbmmidd_v2")
 
-    # Copy Runner.res (icon + ProductName PQT Desk) cho portable packer
-    for res_candidate in (
-        flutter_dir / "build" / "windows" / "x64" / "runner" / "rustdesk.dir" / "Release" / "Runner.res",
-        flutter_dir / "build" / "windows" / "x64" / "runner" / "CMakeFiles",
-    ):
-        if res_candidate.is_file():
-            shutil.copy2(res_candidate, repo / "libs" / "portable" / "Runner.res")
-            break
-    else:
-        found = list((flutter_dir / "build" / "windows").rglob("Runner.res"))
-        if found:
-            shutil.copy2(found[0], repo / "libs" / "portable" / "Runner.res")
+    found_res = list((flutter_dir / "build" / "windows").rglob("Runner.res"))
+    if found_res:
+        shutil.copy2(found_res[0], repo / "libs" / "portable" / "Runner.res")
 
-    log("\n==> [3/5] Dong goi file cai dat .exe tu giai nen (libs/portable)...")
+    progress(68, f"Đang đóng gói file cài đặt .exe (nén nhanh mức {compression_level})...")
+    log(f"\n==> [3/5] Dong goi file cai dat .exe tu giai nen (brotli level={compression_level})...")
+    t1 = time.time()
     ensure_brotli()
     portable_dir = repo / "libs" / "portable"
     run_cmd(
@@ -212,9 +255,12 @@ def build_and_pack_windows(repo: Path, base_dir: Path, version: str) -> Path:
             ".",
             "-e",
             str(stage_dir / "rustdesk.exe"),
+            "-l",
+            str(compression_level),
         ],
         cwd=portable_dir,
     )
+    log(f"  [OK] Dong goi .exe xong trong {time.time() - t1:.1f}s")
 
     packed_exe = repo / "target" / "release" / "rustdesk-portable-packer.exe"
     if not packed_exe.exists():
@@ -239,6 +285,7 @@ def generate_metadata(
     mandatory: bool,
     min_version: str,
 ):
+    progress(80, "Đang tính mã kiểm tra SHA-256 & tạo update-manifest.json...")
     sums_lines = []
     assets_manifest = {}
     for path in sorted(dist_dir.iterdir()):
@@ -273,17 +320,23 @@ def generate_metadata(
     log("  [OK] Da tao SHA256SUMS.txt & update-manifest.json")
 
 
-def gh_api(token: str, method: str, url: str, data: bytes | None = None, content_type: str = "application/json"):
+def gh_api(
+    token: str,
+    method: str,
+    url: str,
+    data: bytes | None = None,
+    content_type: str = "application/json",
+):
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
-        "User-Agent": "PQT-Desk-Local-Publisher/1.0",
+        "User-Agent": "PQT-Desk-Local-Publisher/2.0",
     }
     if data is not None:
         headers["Content-Type"] = content_type
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=180) as resp:
+        with urllib.request.urlopen(req, timeout=240) as resp:
             raw = resp.read().decode("utf-8", "ignore")
             return resp.status, (json.loads(raw) if raw.strip() else {})
     except urllib.error.HTTPError as e:
@@ -300,56 +353,76 @@ def publish_github_release(
 ):
     tag = f"v{version.lstrip('vV')}"
     api_base = f"https://api.github.com/repos/{github_repo}"
-    log(f"\n==> [4/5] Phat hanh ban {tag} len {github_repo} (de Cloudflare phan phoi)...")
+    progress(84, f"Đang khởi tạo bản nháp phát hành {tag} (atomic publish)...")
+    log(f"\n==> [4/5] Phat hanh an toan (Draft -> Upload -> Publish) ban {tag} len {github_repo}...")
 
-    # Kiem tra xem release tag da ton tai chua; neu co thi xoa release cu de dang lai sach
+    # Xoa ban cu trung tag (neu co)
     st, existing = gh_api(token, "GET", f"{api_base}/releases/tags/{urllib.parse.quote(tag)}")
     if st == 200 and existing.get("id"):
-        log(f"  [INFO] Release {tag} da ton tai -> Cap nhat lai release moi...")
+        log(f"  [INFO] Xoa release cu {tag} de dang lai sach...")
         gh_api(token, "DELETE", f"{api_base}/releases/{existing['id']}")
 
+    # 1. Tao DRAFT release truoc — tuyet doi khong lo ban thieu file ra ngoai khi dang upload!
     create_payload = json.dumps(
         {
             "tag_name": tag,
             "target_commitish": "master",
             "name": f"PQT Desk {tag}",
             "body": notes.strip() or f"Phát hành PQT Desk {tag}.",
-            "draft": False,
+            "draft": True,
             "prerelease": False,
-            "make_latest": "true",
         },
         ensure_ascii=False,
     ).encode("utf-8")
 
     st, created = gh_api(token, "POST", f"{api_base}/releases", data=create_payload)
-    if st not in (200, 201) or not created.get("upload_url"):
-        raise RuntimeError(f"Khong tao duoc Release {tag} (HTTP {st}): {created}")
+    if st not in (200, 201) or not created.get("upload_url") or not created.get("id"):
+        raise RuntimeError(f"Khong tao duoc Draft Release {tag} (HTTP {st}): {created}")
 
+    release_id = created["id"]
     upload_base = created["upload_url"].split("{", 1)[0]
-    for path in sorted(dist_dir.iterdir()):
-        if not path.is_file():
-            continue
-        size_mb = path.stat().st_size / (1024 * 1024)
-        log(f"  [UPLOAD] {path.name} ({size_mb:.2f} MB)...")
-        ctype = (
-            "application/json"
-            if path.name.endswith(".json")
-            else ("text/plain" if path.name.endswith(".txt") else "application/octet-stream")
+    files = [p for p in sorted(dist_dir.iterdir()) if p.is_file()]
+
+    try:
+        for idx, path in enumerate(files):
+            size_mb = path.stat().st_size / (1024 * 1024)
+            pct = 86 + int(((idx + 1) / max(1, len(files))) * 7)
+            progress(pct, f"Đang tải lên {path.name} ({size_mb:.1f} MB)...")
+            log(f"  [UPLOAD] {path.name} ({size_mb:.2f} MB)...")
+            ctype = (
+                "application/json"
+                if path.name.endswith(".json")
+                else ("text/plain" if path.name.endswith(".txt") else "application/octet-stream")
+            )
+            up_url = f"{upload_base}?name={urllib.parse.quote(path.name)}"
+            st_up, res_up = gh_api(token, "POST", up_url, data=path.read_bytes(), content_type=ctype)
+            if st_up not in (200, 201):
+                raise RuntimeError(f"Upload {path.name} that bai (HTTP {st_up}): {res_up}")
+            log(f"  [OK] Da tai len {path.name}")
+
+        # 2. Chi cong bo (publish) khi 100% file .exe + manifest + SHA256 da tai xong!
+        progress(94, f"Đang công bố chính thức phiên bản {tag}...")
+        pub_payload = json.dumps({"draft": False, "make_latest": "true"}).encode("utf-8")
+        st_pub, res_pub = gh_api(
+            token, "PATCH", f"{api_base}/releases/{release_id}", data=pub_payload
         )
-        up_url = f"{upload_base}?name={urllib.parse.quote(path.name)}"
-        st_up, res_up = gh_api(token, "POST", up_url, data=path.read_bytes(), content_type=ctype)
-        if st_up not in (200, 201):
-            raise RuntimeError(f"Upload {path.name} that bai (HTTP {st_up}): {res_up}")
-        log(f"  [OK] Da tai len {path.name}")
+        if st_pub != 200:
+            raise RuntimeError(f"Cong bo release {tag} that bai (HTTP {st_pub}): {res_pub}")
+        log(f"  [OK] Da cong bo chinh thuc {tag}!")
+    except Exception:
+        # Don draft loi de tranh de lai ban nhap rac
+        gh_api(token, "DELETE", f"{api_base}/releases/{release_id}")
+        raise
 
 
 def refresh_cloudflare_portal(cloudflare_url: str):
     base = cloudflare_url.rstrip("/")
+    progress(97, f"Đang làm mới cache Cloudflare ({base})...")
     log(f"\n==> [5/5] Lam moi cache Cloudflare tai {base}/refresh ...")
     try:
         req = urllib.request.Request(
             f"{base}/refresh",
-            headers={"User-Agent": "PQT-Desk-Local-Publisher/1.0"},
+            headers={"User-Agent": "PQT-Desk-Local-Publisher/2.0"},
         )
         with urllib.request.urlopen(req, timeout=20) as resp:
             body = resp.read().decode("utf-8", "ignore")
@@ -366,6 +439,7 @@ def main():
     parser.add_argument("--mandatory", action="store_true")
     parser.add_argument("--min-version", default="")
     parser.add_argument("--rebuild-rust", action="store_true")
+    parser.add_argument("--compression-level", type=int, default=4)
     parser.add_argument("--github-repo", default="tienpctq/pqt-desk")
     parser.add_argument("--cloudflare-url", default="https://update-remote.pctq.id.vn")
     args = parser.parse_args()
@@ -375,21 +449,36 @@ def main():
     if not re.match(r"^\d+\.\d+\.\d+", version):
         raise SystemExit(f"So phien ban khong hop le: '{version}' (vd: 1.0.3)")
 
+    t_start = time.time()
+    progress(3, f"Khởi tạo tiến trình Build & Phát hành PQT Desk v{version}...")
     log("==============================================================")
     log(f"  PQT DESK — BUILD NHANH & DAY LEN CLOUDFLARE (v{version})")
     log("==============================================================")
 
     token = get_github_token()
-    update_version_files(repo, version, args.github_repo)
+    update_version_files(
+        repo,
+        version,
+        args.github_repo,
+        args.cloudflare_url,
+        full_patch=args.rebuild_rust,
+    )
     base_dir = seed_release_native_base(repo, rebuild_rust=args.rebuild_rust)
-    dist_dir = build_and_pack_windows(repo, base_dir, version)
+    dist_dir = build_and_pack_windows(
+        repo,
+        base_dir,
+        version,
+        compression_level=max(1, min(11, args.compression_level)),
+    )
     generate_metadata(dist_dir, version, args.notes, args.mandatory, args.min_version)
     publish_github_release(token, args.github_repo, version, args.notes, dist_dir)
     refresh_cloudflare_portal(args.cloudflare_url)
 
+    elapsed = time.time() - t_start
+    progress(100, f"Hoàn tất phát hành PQT Desk v{version} trong {elapsed:.0f} giây!")
     log("\n==============================================================")
-    log(f"  HOAN TAT PHAT HANH PQT DESK v{version}!")
-    log(f"  Trang tai & lich su: {args.cloudflare_url}/")
+    log(f"  HOAN TAT PHAT HANH PQT DESK v{version} (tong thoi gian: {elapsed:.1f}s)!")
+    log(f"  Trang quan tri & tai ve: {args.cloudflare_url}/")
     log("==============================================================")
 
 
@@ -397,5 +486,6 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
+        print(f"[PQT_PROGRESS] -1|Lỗi: {exc}", flush=True)
         print(f"\n[LOI] {exc}", file=sys.stderr, flush=True)
         sys.exit(1)

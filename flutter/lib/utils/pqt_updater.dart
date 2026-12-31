@@ -202,7 +202,7 @@ class PqtSha256Sink {
 class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = 'PQT Desk';
-  static const String currentVersion = '1.0.2';
+  static const String currentVersion = '1.0.3';
   static const String updateBaseUrl = 'https://update-remote.pctq.id.vn';
   static const String githubRepo = 'tienpctq/pqt-desk';
 
@@ -359,15 +359,24 @@ class PqtUpdater {
     // 1. Nguon chinh: Cloudflare Worker proxy tren ten mien rieng (tranh chan GitHub & rate-limit IP NAT)
     final base = updateBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     if (base.isNotEmpty && !base.startsWith('__')) {
-      final manifest = await _fetchJson('$base/update-manifest.json');
-      if (manifest != null) {
-        final info = buildUpdateInfoFromManifest(
-          manifest: manifest,
-          currentVersion: currentVersion,
-          platform: platform,
-          baseUrl: base,
-        );
-        if (info != null) return info;
+      for (final manifestUrl in [
+        '$base/update-manifest.json',
+        '$base/update-manifest.json?nocache=1',
+      ]) {
+        final manifest = await _fetchJson(manifestUrl);
+        if (manifest != null) {
+          final info = buildUpdateInfoFromManifest(
+            manifest: manifest,
+            currentVersion: currentVersion,
+            platform: platform,
+            baseUrl: base,
+          );
+          if (info != null &&
+              info.downloadUrl != null &&
+              info.downloadUrl!.isNotEmpty) {
+            return info;
+          }
+        }
       }
     }
 
@@ -1020,11 +1029,12 @@ class _PqtUpdateDialogState extends State<_PqtUpdateDialog> {
     }
 
     if (url == null || url.isEmpty) {
-      if (info.htmlUrl != null && info.htmlUrl!.isNotEmpty) {
-        await launchUrlString(info.htmlUrl!, mode: LaunchMode.externalApplication);
-      }
-      if (!info.mandatory && mounted) {
-        Navigator.of(context).pop();
+      if (mounted) {
+        setState(() {
+          _downloading = false;
+          _errorText =
+              'Chưa tìm thấy tệp cài đặt cho máy này trên máy chủ cập nhật. Vui lòng thử lại sau ít phút.';
+        });
       }
       return;
     }
