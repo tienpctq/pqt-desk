@@ -21,6 +21,8 @@ import '../../common/widgets/autocomplete.dart';
 import '../../models/platform_model.dart';
 import '../../desktop/widgets/material_mod_popup_menu.dart' as mod_menu;
 
+import 'package:flutter_hbb/utils/pqt_updater.dart';
+
 class OnlineStatusWidget extends StatefulWidget {
   const OnlineStatusWidget({Key? key, this.onSvcStatusChanged})
       : super(key: key);
@@ -52,6 +54,9 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   @override
   void initState() {
     super.initState();
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) { PqtUpdater.checkForUpdate(context, silent: true); }
+    });
     _updateTimer = periodic_immediate(Duration(seconds: 1), () async {
       updateStatus();
     });

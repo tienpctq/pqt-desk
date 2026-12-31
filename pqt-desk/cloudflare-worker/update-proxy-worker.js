@@ -1,22 +1,31 @@
 /**
- * PQT Desk Download Portal & Update Proxy — Cloudflare Worker (Zero GitHub API Rate-Limit)
+ * PQT Desk Admin Download Portal & Update Proxy — Cloudflare Worker (Zero GitHub API Rate-Limit)
  * Custom Domain: https://update-remote.pctq.id.vn
  *
- * Uses GitHub web feeds & CDN redirects (releases.atom, releases/latest, releases/download)
- * instead of api.github.com so shared Cloudflare Worker IPs NEVER hit 403 rate limits.
+ * - Public endpoints for installed PQT Desk clients (NO login required — auto-update works seamlessly):
+ *     GET /health
+ *     GET /update-manifest.json
+ *     GET /latest.json
+ *     GET /download/:tag/:filename
+ *     GET /refresh
  *
- * Endpoints:
- *   GET /                         -> Trang Tai ve & Lich su phien ban PQT Desk (HTML)
- *   GET /health                   -> Health check JSON
- *   GET /update-manifest.json     -> Metadata phien ban moi nhat (cho app tu dong cap nhat)
- *   GET /latest.json              -> Alias cua /update-manifest.json
- *   GET /releases.json            -> Danh sach lich su tat ca phien ban (JSON)
- *   GET /refresh                  -> Lam moi cache Cloudflare ngay sau khi phat hanh ban moi
- *   GET /download/:tag/:filename  -> Stream file .exe / .apk truc tiep qua Cloudflare Edge
+ * - Admin Portal endpoints (protected by password login + signed HttpOnly session cookie):
+ *     GET  /                -> Login screen (if unauthenticated) or Download Portal + Version History
+ *     POST /portal-login    -> Verify admin password & issue signed session cookie
+ *     POST /portal-logout   -> Clear session cookie
+ *     GET  /releases.json   -> Full version history JSON (admin session required)
+ *
+ * Optional Environment Variables (Cloudflare Worker Settings -> Variables):
+ *   PORTAL_PASSWORD (default: "0968088099")
+ *   GITHUB_REPO     (default: "tienpctq/pqt-desk")
+ *   CACHE_TTL_SEC   (default: "300" = 5 minutes)
  */
 
 const DEFAULT_REPO = "tienpctq/pqt-desk";
+const DEFAULT_PORTAL_PASSWORD = String("0968088099");
 const DEFAULT_CACHE_TTL = 300;
+const SESSION_COOKIE_NAME = "pqt_portal_session";
+const SESSION_TTL_SEC = 7 * 86400; // 7 days
 const MAX_HISTORY_ITEMS = 15;
 const TAG_RE = /^v?[0-9A-Za-z._-]{1,64}$/;
 const FILE_RE = /^[0-9A-Za-z._-]{1,128}$/;
@@ -25,6 +34,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const repo = (env.GITHUB_REPO || DEFAULT_REPO).trim();
+    const portalPassword = String(env.PORTAL_PASSWORD || DEFAULT_PORTAL_PASSWORD);
     const cacheTtl = Math.max(
       30,
       parseInt(env.CACHE_TTL_SEC || String(DEFAULT_CACHE_TTL), 10) || DEFAULT_CACHE_TTL
@@ -33,12 +43,22 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders() });
     }
+
+    const path = url.pathname.replace(/\/+$/, "") || "/";
+
+    // --- Admin Portal Auth Endpoints ---
+    if (path === "/portal-login" && request.method === "POST") {
+      return handlePortalLogin(request, portalPassword);
+    }
+    if (path === "/portal-logout" && request.method === "POST") {
+      return handlePortalLogout();
+    }
+
     if (request.method !== "GET" && request.method !== "HEAD") {
       return jsonResponse({ error: "Method not allowed" }, 405);
     }
 
-    const path = url.pathname.replace(/\/+$/, "") || "/";
-
+    // --- Public Endpoints for PQT Desk Auto-Updater (NO login required) ---
     if (path === "/health") {
       return jsonResponse({
         ok: true,
@@ -48,22 +68,8 @@ export default {
       });
     }
 
-    if (path === "/") {
-      return new Response(renderPortalHtml(url.origin), {
-        status: 200,
-        headers: {
-          "Content-Type": "text/html; charset=utf-8",
-          "Cache-Control": "public, max-age=60",
-        },
-      });
-    }
-
     if (path === "/refresh") {
       return handleRefresh(url, env, ctx, repo, cacheTtl);
-    }
-
-    if (path === "/releases.json") {
-      return handleReleasesList(url, env, ctx, repo, cacheTtl);
     }
 
     if (path === "/update-manifest.json" || path === "/latest.json") {
@@ -77,9 +83,107 @@ export default {
       return handleDownload(request, env, repo, tag, filename);
     }
 
+    // --- Protected Admin Web Portal Endpoints ---
+    const isAuthed = await verifySessionCookie(request, portalPassword);
+
+    if (path === "/") {
+      const html = isAuthed ? renderPortalHtml(url.origin) : renderLoginHtml(url.origin);
+      return new Response(html, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (path === "/releases.json") {
+      if (!isAuthed) {
+        return jsonResponse({ error: "Unauthorized" }, 401);
+      }
+      return handleReleasesList(url, env, ctx, repo, cacheTtl);
+    }
+
     return jsonResponse({ error: "Not found" }, 404);
   },
 };
+
+// ============================================================================
+// Admin Portal Cookie Auth (Signed HMAC-SHA256)
+// ============================================================================
+
+async function handlePortalLogin(request, expectedPassword) {
+  let body = {};
+  try {
+    body = await request.json();
+  } catch (_) {}
+
+  const input = String(body.password || "");
+  if (!timingSafeEqual(input, expectedPassword)) {
+    return jsonResponse({ error: "Mật khẩu quản trị không đúng." }, 401);
+  }
+
+  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
+  const sig = await signHmac(expectedPassword, `pqt-portal:${exp}`);
+  const cookieVal = `${exp}.${sig}`;
+
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=${cookieVal}; Path=/; Max-Age=${SESSION_TTL_SEC}; HttpOnly; Secure; SameSite=Lax`,
+    },
+  });
+}
+
+function handlePortalLogout() {
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
+    },
+  });
+}
+
+async function verifySessionCookie(request, secret) {
+  const cookieHeader = request.headers.get("Cookie") || "";
+  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE_NAME}=([^;]+)`));
+  if (!match || !match[1]) return false;
+
+  const parts = match[1].split(".");
+  if (parts.length !== 2) return false;
+  const exp = parseInt(parts[0], 10);
+  const sig = parts[1];
+  if (!exp || exp < Math.floor(Date.now() / 1000)) return false;
+
+  const expectedSig = await signHmac(secret, `pqt-portal:${exp}`);
+  return timingSafeEqual(sig, expectedSig);
+}
+
+async function signHmac(secret, message) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(`pqt-desk-portal-key:${secret}`),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const raw = await crypto.subtle.sign("HMAC", key, enc.encode(message));
+  return Array.from(new Uint8Array(raw), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 // ============================================================================
 // Release Discovery (Zero api.github.com calls — never hits 403 rate limit)
@@ -280,16 +384,17 @@ async function handleLatestManifest(url, env, ctx, repo, cacheTtl) {
   }
 
   const payload = await buildReleaseRecord(url.origin, env, repo, tag);
+  const hasAssets = payload.assets && Object.keys(payload.assets).length > 0;
   const response = new Response(JSON.stringify(payload, null, 2) + "\n", {
     status: 200,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${cacheTtl}`,
+      "Cache-Control": hasAssets ? `public, max-age=${cacheTtl}` : "no-store",
       ...corsHeaders(),
     },
   });
 
-  if (!bypassCache) {
+  if (!bypassCache && hasAssets) {
     ctx.waitUntil(cache.put(cacheKey, response.clone()));
   }
   return response;
@@ -425,7 +530,7 @@ async function handleDownload(request, env, repo, tag, filename) {
 
 function buildHeaders(env) {
   const headers = new Headers({
-    "User-Agent": "PQT-Desk-Cloudflare-Update-Portal/2.0",
+    "User-Agent": "PQT-Desk-Cloudflare-Update-Portal/2.1",
   });
   if (env.GITHUB_TOKEN && String(env.GITHUB_TOKEN).trim()) {
     headers.set("Authorization", `Bearer ${String(env.GITHUB_TOKEN).trim()}`);
@@ -468,7 +573,102 @@ function jsonResponse(data, status = 200) {
 }
 
 // ============================================================================
-// Download Portal & Version History UI (GET /)
+// Admin Login Screen (GET / when unauthenticated)
+// ============================================================================
+
+function renderLoginHtml(origin) {
+  return `<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PQT Desk — Đăng nhập Quản trị Cập nhật</title>
+<style>
+  :root {
+    --teal:#006B61; --teal2:#00897B; --tealDark:#003E3A; --gold:#F5B400;
+    --bg:#0d1518; --card:#142025; --border:#243942; --text:#eaf4f3; --muted:#95b3af;
+  }
+  * { box-sizing:border-box; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  body {
+    margin:0; min-height:100vh; background:radial-gradient(circle at top, #132c2f, var(--bg) 65%);
+    color:var(--text); display:flex; align-items:center; justify-content:center; padding:16px;
+  }
+  .box {
+    width:100%; max-width:400px; background:var(--card); border:1px solid var(--border);
+    border-top:3px solid var(--gold); border-radius:16px; padding:26px 24px;
+    box-shadow:0 16px 40px rgba(0,0,0,.4);
+  }
+  .brand { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+  .logo-badge {
+    width:44px; height:44px; border-radius:10px; background:var(--tealDark);
+    border:2px solid var(--gold); display:flex; align-items:center; justify-content:center;
+    font-weight:800; color:#fff; font-size:15px;
+  }
+  h1 { margin:0; font-size:18px; }
+  .sub { margin:2px 0 0; font-size:12.5px; color:var(--muted); }
+  label { display:block; font-size:13px; margin-bottom:6px; color:#cfe9e6; font-weight:600; }
+  input {
+    width:100%; padding:11px 12px; border-radius:10px; border:1px solid #2b454e;
+    background:#0c1417; color:var(--text); font-size:14px; outline:none;
+  }
+  input:focus { border-color:var(--gold); }
+  button {
+    width:100%; margin-top:14px; padding:11px; border:none; border-radius:10px;
+    background:var(--gold); color:var(--tealDark); font-weight:800; font-size:14px;
+    cursor:pointer;
+  }
+  button:hover { opacity:.92; }
+  .err { color:#ff8a80; font-size:13px; margin-top:10px; min-height:18px; }
+  .note { margin-top:14px; font-size:12px; color:var(--muted); text-align:center; }
+</style>
+</head>
+<body>
+  <form class="box" onsubmit="doLogin(event)">
+    <div class="brand">
+      <div class="logo-badge">PQT</div>
+      <div>
+        <h1>Quản trị Cổng Cập nhật</h1>
+        <p class="sub">${origin}</p>
+      </div>
+    </div>
+    <label for="pw">Mật khẩu quản trị</label>
+    <input id="pw" type="password" placeholder="Nhập mật khẩu để truy cập..." autocomplete="current-password" autofocus required>
+    <button id="btnSubmit" type="submit">Đăng nhập</button>
+    <div id="err" class="err"></div>
+    <div class="note">Các máy đã cài PQT Desk vẫn tự động kiểm tra & cập nhật bình thường mà không cần đăng nhập.</div>
+  </form>
+<script>
+async function doLogin(e) {
+  e.preventDefault();
+  const errEl = document.getElementById('err');
+  const btn = document.getElementById('btnSubmit');
+  errEl.textContent = '';
+  btn.disabled = true;
+  btn.textContent = 'Đang xác thực...';
+  try {
+    const res = await fetch('/portal-login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: document.getElementById('pw').value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Đăng nhập thất bại.');
+    }
+    location.reload();
+  } catch (err) {
+    errEl.textContent = err.message;
+    btn.disabled = false;
+    btn.textContent = 'Đăng nhập';
+  }
+}
+</script>
+</body>
+</html>`;
+}
+
+// ============================================================================
+// Admin Download Portal & Version History UI (GET / when authenticated)
 // ============================================================================
 
 function renderPortalHtml(origin) {
@@ -477,7 +677,7 @@ function renderPortalHtml(origin) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PQT Desk — Tải về & Lịch sử Phiên bản</title>
+<title>PQT Desk — Quản trị Tải về & Lịch sử Phiên bản</title>
 <style>
   :root {
     --teal:#006B61; --teal2:#00897B; --tealDark:#003E3A; --gold:#F5B400;
@@ -501,6 +701,7 @@ function renderPortalHtml(origin) {
   }
   .brand h1 { margin:0; font-size:20px; }
   .brand p { margin:2px 0 0; font-size:12.5px; color:#cfe9e6; }
+  .head-actions { display:flex; gap:8px; flex-wrap:wrap; }
   .pill {
     display:inline-flex; align-items:center; gap:6px; padding:4px 10px;
     border-radius:999px; font-size:12px; font-weight:700;
@@ -531,6 +732,7 @@ function renderPortalHtml(origin) {
   .btn-gold { background:var(--gold); color:var(--tealDark); }
   .btn-teal { background:var(--teal); color:#fff; }
   .btn-ghost { background:#1c2d33; color:var(--text); border:1px solid var(--border); font-size:12.5px; padding:7px 12px; }
+  .btn-danger { background:#8e2424; color:#fff; font-size:12.5px; padding:7px 12px; }
   .sha-box {
     margin-top:12px; font-family:Consolas,monospace; font-size:12px; color:var(--muted);
     word-break:break-all; display:flex; align-items:center; gap:8px; flex-wrap:wrap;
@@ -543,8 +745,8 @@ function renderPortalHtml(origin) {
   }
   .rel-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
   .rel-title { display:flex; align-items:center; gap:8px; font-weight:700; font-size:15.5px; }
-  .rel-notes { color:#d2e6e4; font-size:13px; margin:8px 0 12px; white-space:pre-wrap; }
-  .rel-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .rel-notes { color:#d2e6e4; font-size:13px; margin:8px 0 6px; white-space:pre-wrap; }
+  .rel-meta-line { font-family:Consolas,monospace; font-size:11.5px; color:var(--muted); margin-top:6px; }
   .info-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:12px; margin-top:24px; }
   .info-card { background:var(--card2); border:1px solid var(--border); border-radius:12px; padding:14px 16px; font-size:13px; }
   .info-card b { color:var(--gold); display:block; margin-bottom:4px; }
@@ -558,11 +760,14 @@ function renderPortalHtml(origin) {
     <div class="brand">
       <div class="logo-badge">PQT</div>
       <div>
-        <h1>PQT Desk — Cổng Tải về & Cập nhật</h1>
-        <p>Phần mềm điều khiển từ xa nội bộ • Tải trực tiếp qua Cloudflare (${origin})</p>
+        <h1>PQT Desk — Quản trị Tải về & Cập nhật</h1>
+        <p>Khu vực quản trị • Phục vụ cập nhật tự động qua Cloudflare (${origin})</p>
       </div>
     </div>
-    <button class="btn btn-ghost" onclick="loadReleases(true)">↻ Làm mới danh sách</button>
+    <div class="head-actions">
+      <button class="btn btn-ghost" onclick="refreshAll()">↻ Làm mới cache</button>
+      <button class="btn btn-danger" onclick="doLogout()">Đăng xuất</button>
+    </div>
   </div>
 </header>
 
@@ -582,19 +787,19 @@ function renderPortalHtml(origin) {
   <div class="info-grid">
     <div class="info-card">
       <b>Cài đặt mới trên máy tính Windows</b>
-      Tải file <code>.exe</code> ở trên, mở lên và bấm <b>Cài đặt (Install)</b>. Ứng dụng đã cấu hình sẵn server riêng và tự động nhận bản cập nhật mới.
+      Tải bản mới nhất ở trên (hoặc copy link tải trực tiếp gửi cho máy con). Ứng dụng đã cấu hình sẵn server riêng và tự động cập nhật.
     </div>
     <div class="info-card">
-      <b>Máy đã cài PQT Desk</b>
-      Không cần tải thủ công — mở PQT Desk hoặc vào <b>Cài đặt → Giới thiệu → Kiểm tra cập nhật</b> để tự động tải, kiểm tra SHA-256 và cài đè.
+      <b>Tự động cập nhật máy con</b>
+      Các máy đã cài PQT Desk tự động kiểm tra qua <code>/update-manifest.json</code> và tải từ <code>/download/...</code> mà không cần đăng nhập.
     </div>
     <div class="info-card">
       <b>Cổng API & Đồng bộ Sổ địa chỉ</b>
-      Quản trị tài khoản & đồng bộ danh sách máy tại <a href="https://api-remote.pctq.id.vn/" style="color:#4db6ac;">api-remote.pctq.id.vn</a>.
+      Quản trị tài khoản & danh sách máy tại <a href="https://api-remote.pctq.id.vn/" style="color:#4db6ac;">api-remote.pctq.id.vn</a>.
     </div>
   </div>
 
-  <footer>PQT Desk Update Portal • Cloudflare Edge Proxy</footer>
+  <footer>PQT Desk Admin Update Portal • Cloudflare Edge Proxy</footer>
 </main>
 
 <script>
@@ -614,10 +819,24 @@ function copyText(txt, btn) {
   });
 }
 
+async function doLogout() {
+  await fetch('/portal-logout', { method: 'POST' });
+  location.reload();
+}
+
+async function refreshAll() {
+  await fetch('/refresh');
+  await loadReleases(true);
+}
+
 async function loadReleases(forceRefresh = false) {
   try {
     const url = forceRefresh ? '/releases.json?nocache=1' : '/releases.json';
     const res = await fetch(url);
+    if (res.status === 401) {
+      location.reload();
+      return;
+    }
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const list = Array.isArray(data.releases) ? data.releases : [];
@@ -650,33 +869,36 @@ async function loadReleases(forceRefresh = false) {
       \${latest.release_notes ? '<div class="notes">' + esc(latest.release_notes) + '</div>' : ''}
       <div class="btn-row">
         \${win ? '<a class="btn btn-gold" href="' + esc(win.download_url) + '">⬇ Tải cho Windows 64-bit (' + esc(win.name) + ')</a>' : ''}
+        \${win ? '<button class="btn btn-ghost" data-u="' + esc(win.download_url) + '" onclick="copyText(this.dataset.u, this)">Sao chép link tải</button>' : ''}
         \${apk ? '<a class="btn btn-teal" href="' + esc(apk.download_url) + '">⬇ Tải cho Android (.apk)</a>' : ''}
         <a class="btn btn-ghost" href="/update-manifest.json" target="_blank">JSON Manifest</a>
       </div>
-      \${win && win.sha256 ? '<div class="sha-box"><span>SHA-256: ' + esc(win.sha256) + '</span><button class="btn btn-ghost" data-s="' + esc(win.sha256) + '" onclick="copyText(this.dataset.s, this)">Sao chép</button></div>' : ''}
+      \${win && win.sha256 ? '<div class="sha-box"><span>SHA-256: ' + esc(win.sha256) + '</span><button class="btn btn-ghost" data-s="' + esc(win.sha256) + '" onclick="copyText(this.dataset.s, this)">Sao chép SHA-256</button></div>' : ''}
     \`;
 
+    // Lịch sử các phiên bản: chỉ hiển thị thông tin, ngày phát hành, nội dung cập nhật & SHA-256 (không có nút tải cho bản cũ)
     document.getElementById('historyArea').innerHTML = list.map((r, idx) => {
       const rw = r.assets && r.assets.windows_x64;
       const ra = r.assets && r.assets.android_arm64;
+      const filesInfo = [
+        rw ? (rw.name + (rw.size ? ' (' + fmtSize(rw.size) + ')' : '')) : '',
+        ra ? (ra.name + (ra.size ? ' (' + fmtSize(ra.size) + ')' : '')) : '',
+      ].filter(Boolean).join(' • ');
+
       return \`<div class="rel-card">
         <div class="rel-head">
           <div class="rel-title">
             <span>PQT Desk v\${esc(r.version)}</span>
-            \${idx === 0 ? '<span class="pill pill-new">Mới nhất</span>' : ''}
+            \${idx === 0 ? '<span class="pill pill-new">Mới nhất</span>' : '<span class="pill pill-ver">Phiên bản cũ</span>'}
             \${r.mandatory ? '<span class="pill pill-req">Bắt buộc</span>' : ''}
           </div>
           <div class="meta" style="margin:0;">
             \${r.published_at ? esc(fmtDate(r.published_at)) : ''}
-            \${rw && rw.size ? ' • ' + esc(fmtSize(rw.size)) : ''}
           </div>
         </div>
-        \${r.release_notes ? '<div class="rel-notes">' + esc(r.release_notes) + '</div>' : '<div class="rel-notes" style="color:var(--muted);">Không có ghi chú phát hành.</div>'}
-        <div class="rel-actions">
-          \${rw ? '<a class="btn btn-teal" style="padding:7px 14px;font-size:13px;" href="' + esc(rw.download_url) + '">⬇ Windows (.exe)</a>' : ''}
-          \${ra ? '<a class="btn btn-ghost" href="' + esc(ra.download_url) + '">⬇ Android (.apk)</a>' : ''}
-          \${rw && rw.sha256 ? '<span style="font-family:Consolas,monospace;font-size:11.5px;color:var(--muted);">SHA-256: ' + esc(rw.sha256.slice(0, 16)) + '...</span><button class="btn btn-ghost" data-s="' + esc(rw.sha256) + '" onclick="copyText(this.dataset.s, this)">Copy SHA-256</button>' : ''}
-        </div>
+        <div class="rel-notes">\${r.release_notes ? esc(r.release_notes) : '<span style="color:var(--muted);">Không có ghi chú phát hành.</span>'}</div>
+        \${filesInfo ? '<div class="rel-meta-line">Tệp phát hành: ' + esc(filesInfo) + '</div>' : ''}
+        \${rw && rw.sha256 ? '<div class="rel-meta-line">SHA-256: ' + esc(rw.sha256) + '</div>' : ''}
       </div>\`;
     }).join('');
   } catch (e) {

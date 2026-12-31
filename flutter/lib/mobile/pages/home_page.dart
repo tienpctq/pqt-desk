@@ -9,6 +9,8 @@ import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
 
+import 'package:flutter_hbb/utils/pqt_updater.dart';
+
 abstract class PageShape extends Widget {
   final String title = "";
   final Widget icon = Icon(null);
@@ -42,6 +44,9 @@ class HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    Future.delayed(const Duration(seconds: 5), () {
+      if (mounted) { PqtUpdater.checkForUpdate(context, silent: true); }
+    });
     initPages();
   }
 
