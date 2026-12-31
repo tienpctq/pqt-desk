@@ -720,6 +720,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
   @override
   void initState() {
     super.initState();
+    PqtUpdater.ensureDefaultServerConfig();
     Future.delayed(const Duration(seconds: 5), () {
       if (mounted) { PqtUpdater.checkForUpdate(context, silent: true); }
     });

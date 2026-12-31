@@ -58,6 +58,7 @@ pub fn core_main() -> Option<CoreMainAction> {
     }
     #[cfg(not(all(target_os = "linux", feature = "drm")))]
     crate::load_custom_client();
+    crate::pqt_defaults::ensure_server_defaults();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process
@@ -397,6 +398,10 @@ pub fn core_main() -> Option<CoreMainAction> {
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
+            #[cfg(windows)]
+            if config::Config::get_option("stop-service") == "Y" {
+                config::Config::set_option("stop-service".into(), "".into());
+            }
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {

@@ -457,6 +457,26 @@ def patch_hardcoded_server(repo: Path, cfg: dict, rendezvous: str, relay: str, p
     else:
         log_warn("Khong tim thay hang so RENDEZVOUS_SERVERS / RS_PUB_KEY trong config.rs")
 
+    pqt_defaults_rs = repo / "src" / "pqt_defaults.rs"
+    if pqt_defaults_rs.exists():
+        t = pqt_defaults_rs.read_text(encoding="utf-8")
+        t = re.sub(r'pub const DEFAULT_RENDEZVOUS_SERVER:\s*&str\s*=\s*"[^"]*";', f'pub const DEFAULT_RENDEZVOUS_SERVER: &str = "{rendezvous}";', t, count=1)
+        t = re.sub(r'pub const DEFAULT_RELAY_SERVER:\s*&str\s*=\s*"[^"]*";', f'pub const DEFAULT_RELAY_SERVER: &str = "{relay}";', t, count=1)
+        t = re.sub(r'pub const DEFAULT_API_SERVER:\s*&str\s*=\s*"[^"]*";', f'pub const DEFAULT_API_SERVER: &str = "{api_server}";', t, count=1)
+        t = re.sub(r'pub const DEFAULT_PUBLIC_KEY:\s*&str\s*=\s*"[^"]*";', f'pub const DEFAULT_PUBLIC_KEY: &str = "{pub_key}";', t, count=1)
+        pqt_defaults_rs.write_text(t, encoding="utf-8")
+        log_ok("Da dong bo cau hinh mac dinh Server/Relay/API/Key vao src/pqt_defaults.rs")
+
+    updater_dart = repo / "flutter" / "lib" / "utils" / "pqt_updater.dart"
+    if updater_dart.exists():
+        u = updater_dart.read_text(encoding="utf-8")
+        u = re.sub(r"static const String defaultRendezvousServer\s*=\s*'[^']*';", f"static const String defaultRendezvousServer = '{rendezvous}';", u, count=1)
+        u = re.sub(r"static const String defaultRelayServer\s*=\s*'[^']*';", f"static const String defaultRelayServer = '{relay}';", u, count=1)
+        u = re.sub(r"static const String defaultApiServer\s*=\s*'[^']*';", f"static const String defaultApiServer = '{api_server}';", u, count=1)
+        u = re.sub(r"static const String defaultPublicKey\s*=\s*'[^']*';", f"static const String defaultPublicKey = '{pub_key}';", u, count=1)
+        updater_dart.write_text(u, encoding="utf-8")
+        log_ok("Da dong bo cau hinh mac dinh Server/Relay/API/Key vao pqt_updater.dart")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Apply PQT Desk customizations onto RustDesk source tree")

@@ -1184,7 +1184,7 @@ fn process_software_update_check_response(bytes: Bytes) -> ResultType<()> {
 }
 
 // No need to check `danger_accept_invalid_cert` for now.
-// Because the url is always `https://api.rustdesk.com/version/latest`.
+// Because the url is always `https://api.github.com/repos/tienpctq/pqt-desk/releases/latest`.
 #[tokio::main(flavor = "current_thread")]
 pub async fn do_check_software_update() -> hbb_common::ResultType<()> {
     let (request, url) =
@@ -1303,6 +1303,11 @@ fn get_api_server_(api: String, custom: String) -> String {
     }
     if !api.is_empty() {
         return api.to_owned();
+    }
+    if !crate::pqt_defaults::DEFAULT_API_SERVER.is_empty()
+        && (custom.is_empty() || custom == crate::pqt_defaults::DEFAULT_RENDEZVOUS_SERVER)
+    {
+        return crate::pqt_defaults::DEFAULT_API_SERVER.to_owned();
     }
     let s0 = get_custom_rendezvous_server(custom);
     if !s0.is_empty() {

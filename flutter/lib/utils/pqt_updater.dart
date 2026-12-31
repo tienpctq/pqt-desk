@@ -202,9 +202,33 @@ class PqtSha256Sink {
 class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = 'PQT Desk';
-  static const String currentVersion = '1.0.3';
+  static const String currentVersion = '1.0.4';
   static const String updateBaseUrl = 'https://update-remote.pctq.id.vn';
   static const String githubRepo = 'tienpctq/pqt-desk';
+  static const String defaultRendezvousServer = 'remote.pctq.id.vn:25782';
+  static const String defaultRelayServer = 'remote.pctq.id.vn:26536';
+  static const String defaultApiServer = 'https://api-remote.pctq.id.vn';
+  static const String defaultPublicKey =
+      'KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=';
+
+  static Future<void> ensureDefaultServerConfig() async {
+    if (isWeb) return;
+    const defaults = <String, String>{
+      'custom-rendezvous-server': defaultRendezvousServer,
+      'relay-server': defaultRelayServer,
+      'api-server': defaultApiServer,
+      'key': defaultPublicKey,
+    };
+    for (final entry in defaults.entries) {
+      if (entry.value.isEmpty) continue;
+      try {
+        final current = (await bind.mainGetOption(key: entry.key)).trim();
+        if (current.isEmpty) {
+          await bind.mainSetOption(key: entry.key, value: entry.value);
+        }
+      } catch (_) {}
+    }
+  }
 
   static const Color brandTeal = Color(0xFF006B61);
   static const Color brandTealLight = Color(0xFF00897B);

@@ -1769,6 +1769,8 @@ if exist \"{tmp_path}\\{app_name} Tray.lnk\" del /f /q \"{tmp_path}\\{app_name} 
     let src_exe = cur_exe.clone();
 
     // potential bug here: if run_cmd cancelled, but config file is changed.
+    crate::pqt_defaults::ensure_server_defaults();
+    Config::set_option("stop-service".into(), "".into());
     if let Some(lic) = get_license() {
         Config::set_option("key".into(), lic.key);
         Config::set_option("custom-rendezvous-server".into(), lic.host);
@@ -3597,7 +3599,9 @@ pub fn update_me(debug: bool) -> ResultType<()> {
         .flatten()
         .collect::<Vec<_>>();
     kill_process_by_pids(&app_exe_name, tray_pids)?;
-    let is_service_running = is_self_service_running();
+    crate::pqt_defaults::ensure_server_defaults();
+    Config::set_option("stop-service".into(), "".into());
+    let _is_service_running = is_self_service_running();
 
     let mut version_major = "0";
     let mut version_minor = "0";
@@ -3674,8 +3678,9 @@ reg add {subkey} /f /v EstimatedSize /t REG_DWORD /d {size}
     };
 
     let filter = format!(" /FI \"PID ne {}\"", get_current_pid());
-    let restore_service_cmd = if is_service_running {
-        format!("sc start {}", &app_name)
+    let restore_service_cmd = if !config::is_outgoing_only() {
+        service_control_command("create-service", &exe, true)
+            .unwrap_or_else(|_| format!("sc start {}", &app_name))
     } else {
         "".to_owned()
     };

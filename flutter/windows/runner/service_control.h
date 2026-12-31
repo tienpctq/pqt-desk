@@ -108,7 +108,20 @@ inline DWORD InstallService(const wchar_t* name, const wchar_t* executable,
   // --after-install can reuse a registration. Preserve its executable and
   // account, as the previous create-then-start script did.
   if (!service && GetLastError() == ERROR_SERVICE_EXISTS) {
-    service.reset(OpenServiceW(manager.get(), name, SERVICE_START));
+    service.reset(
+        OpenServiceW(manager.get(), name, SERVICE_START | SERVICE_QUERY_STATUS));
+    if (service) {
+      SERVICE_STATUS_PROCESS status{};
+      DWORD bytes_needed = 0;
+      const ULONGLONG started = GetTickCount64();
+      while (QueryServiceStatusEx(service.get(), SC_STATUS_PROCESS_INFO,
+                                  reinterpret_cast<BYTE*>(&status),
+                                  sizeof(status), &bytes_needed) &&
+             status.dwCurrentState == SERVICE_STOP_PENDING &&
+             GetTickCount64() - started < kStopTimeoutMilliseconds) {
+        Sleep(kPollIntervalMilliseconds);
+      }
+    }
   }
   if (!service) {
     return GetLastError();
