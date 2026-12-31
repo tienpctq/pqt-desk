@@ -5434,6 +5434,12 @@ pub mod peer_online {
             let offlines = onlines.drain((onlines.len() / 2)..).collect();
             f(onlines, offlines)
         } else {
+            if let Some((onlines, offlines)) =
+                crate::pqt_defaults::query_online_states_via_api(&ids).await
+            {
+                f(onlines, offlines);
+                return;
+            }
             let query_timeout = std::time::Duration::from_millis(3_000);
             match query_online_states_(&ids, query_timeout).await {
                 Ok((onlines, offlines)) => {

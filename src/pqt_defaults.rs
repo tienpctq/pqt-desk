@@ -1,9 +1,18 @@
 use hbb_common::config::Config;
+use serde::Deserialize;
 
 pub const DEFAULT_RENDEZVOUS_SERVER: &str = "remote.pctq.id.vn:25782";
 pub const DEFAULT_RELAY_SERVER: &str = "remote.pctq.id.vn:26536";
 pub const DEFAULT_API_SERVER: &str = "https://api-remote.pctq.id.vn";
 pub const DEFAULT_PUBLIC_KEY: &str = "KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=";
+
+#[derive(Deserialize)]
+struct ApiPeersOnlineResp {
+    #[serde(default)]
+    onlines: Vec<String>,
+    #[serde(default)]
+    offlines: Vec<String>,
+}
 
 pub fn ensure_server_defaults() {
     let pairs = [
@@ -17,6 +26,27 @@ pub fn ensure_server_defaults() {
             Config::set_option(key.to_owned(), value.to_owned());
         }
     }
+}
+
+pub async fn query_online_states_via_api(ids: &[String]) -> Option<(Vec<String>, Vec<String>)> {
+    if ids.is_empty() {
+        return Some((Vec::new(), Vec::new()));
+    }
+    let api_server = crate::ui_interface::get_api_server();
+    if api_server.is_empty() || crate::is_public(&api_server) {
+        return None;
+    }
+    let url = format!("{}/api/peers/online", api_server.trim_end_matches('/'));
+    let body = serde_json::json!({ "ids": ids }).to_string();
+    let (status, resp_body) =
+        crate::post_request_with_status(url, body, "Content-Type: application/json")
+            .await
+            .ok()?;
+    if status != 200 {
+        return None;
+    }
+    let parsed: ApiPeersOnlineResp = serde_json::from_str(&resp_body).ok()?;
+    Some((parsed.onlines, parsed.offlines))
 }
 
 #[cfg(test)]

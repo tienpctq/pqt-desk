@@ -1485,13 +1485,28 @@ void _rdpDialog(String id) async {
 }
 
 Widget getOnline(double rightPadding, bool online) {
+  final Color fg =
+      online ? const Color(0xFF4ADE80) : const Color(0xFFF97316);
+  final Color bg =
+      online ? const Color(0x294ADE80) : const Color(0x26F97316);
+  final String label = online ? 'Online' : 'Offline';
   return Tooltip(
-      message: translate(online ? 'Online' : 'Offline'),
+      message: translate(label),
       waitDuration: const Duration(seconds: 1),
       child: Padding(
-          padding: EdgeInsets.fromLTRB(0, 4, rightPadding, 4),
-          child: CircleAvatar(
-              radius: 3, backgroundColor: online ? Colors.green : kColorWarn)));
+          padding: EdgeInsets.fromLTRB(0, 2, rightPadding, 2),
+          child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: fg.withOpacity(0.45), width: 0.8)),
+              child: Text(label,
+                  style: TextStyle(
+                      color: fg,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.1)))));
 }
 
 Widget build_more(BuildContext context,

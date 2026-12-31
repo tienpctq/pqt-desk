@@ -84,6 +84,9 @@ async function routeRequest(request, url, path, env) {
   if (path === "/api/heartbeat" && method === "POST") {
     return handleHeartbeat(request, env);
   }
+  if (path === "/api/peers/online" && method === "POST") {
+    return handlePeersOnline(request, env);
+  }
   if (path.startsWith("/api/audit") && method === "POST") {
     return jsonRes({});
   }
@@ -696,13 +699,54 @@ async function handleSysinfo(request, env) {
 async function handleHeartbeat(request, env) {
   const body = await readJson(request);
   const deviceId = String(body.id || "").trim();
+  const uuid = String(body.uuid || "").trim();
+  const now = Math.floor(Date.now() / 1000);
   if (deviceId) {
-    const now = Math.floor(Date.now() / 1000);
-    await env.DB.prepare("UPDATE devices SET last_seen_at = ? WHERE device_id = ?")
-      .bind(now, deviceId)
+    await env.DB.prepare(
+      `INSERT INTO devices (device_id, uuid, device_group_name, last_seen_at)
+       VALUES (?, ?, 'PQT Desk', ?)
+       ON CONFLICT(device_id) DO UPDATE SET
+         uuid = CASE WHEN excluded.uuid != '' THEN excluded.uuid ELSE devices.uuid END,
+         last_seen_at = excluded.last_seen_at`
+    )
+      .bind(deviceId, uuid, now)
       .run();
   }
-  return jsonRes({ modified_at: Math.floor(Date.now() / 1000) });
+  return jsonRes({ modified_at: now });
+}
+
+async function handlePeersOnline(request, env) {
+  const body = await readJson(request);
+  const rawIds = Array.isArray(body.ids) ? body.ids : [];
+  const ids = rawIds
+    .map((v) => String(v || "").trim())
+    .filter((v) => v.length > 0 && v.length <= 64)
+    .slice(0, 500);
+  if (!ids.length) {
+    return jsonRes({ onlines: [], offlines: [] });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const threshold = now - 60;
+  const onlineSet = new Set();
+  for (let i = 0; i < ids.length; i += 80) {
+    const chunk = ids.slice(i, i + 80);
+    const placeholders = chunk.map(() => "?").join(",");
+    const rows = await env.DB.prepare(
+      `SELECT device_id FROM devices WHERE device_id IN (${placeholders}) AND last_seen_at >= ?`
+    )
+      .bind(...chunk, threshold)
+      .all();
+    for (const r of rows.results || []) {
+      onlineSet.add(String(r.device_id));
+    }
+  }
+  const onlines = [];
+  const offlines = [];
+  for (const id of ids) {
+    if (onlineSet.has(id)) onlines.push(id);
+    else offlines.push(id);
+  }
+  return jsonRes({ onlines, offlines });
 }
 
 async function upsertDevice(env, info) {
