@@ -1710,8 +1710,8 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return ChangeNotifierProvider.value(
         value: gFFI.serverModel,
         child: Consumer<ServerModel>(builder: (context, model, child) {
-          final enableHideCm = model.approveMode == 'password' &&
-              model.verificationMethod == kUsePermanentPassword;
+          final enableHideCm = model.approveMode != 'click' &&
+              model.verificationMethod != kUseTemporaryPassword;
           onHideCmChanged(bool? b) async {
             if (b != null) {
               await bind.mainSetOption(
@@ -1723,8 +1723,9 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
           return Tooltip(
               message: enableHideCm ? "" : translate('hide_cm_tip'),
               child: GestureDetector(
-                onTap:
-                    enableHideCm ? () => onHideCmChanged(!model.hideCm) : null,
+                onTap: enabled && enableHideCm
+                    ? () => onHideCmChanged(!model.hideCm)
+                    : null,
                 child: Row(
                   children: [
                     Checkbox(

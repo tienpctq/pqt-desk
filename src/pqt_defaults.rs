@@ -55,6 +55,13 @@ pub fn should_strip_rendezvous_token(rendezvous_server: &str) -> bool {
         && rendezvous_server.eq_ignore_ascii_case(DEFAULT_RENDEZVOUS_SERVER)
 }
 
+pub fn hide_cm() -> bool {
+    use hbb_common::password_security::{approve_mode, permanent_enabled, ApproveMode};
+    approve_mode() != ApproveMode::Click
+        && permanent_enabled()
+        && hbb_common::config::option2bool("allow-hide-cm", &Config::get_option("allow-hide-cm"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

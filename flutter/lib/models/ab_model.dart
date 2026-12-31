@@ -446,6 +446,7 @@ class AbModel {
     if (personalAb != null) {
       ret = await personalAb.changePersonalHashPassword(id, hash);
       await personalAb.pullAb(quiet: true);
+      currentAbPeers.refresh();
     } else {
       final legacyAb = addressbooks[_legacyAddressBookName];
       if (legacyAb != null) {
@@ -1668,7 +1669,27 @@ class Ab extends BaseAb {
   @override
   Future<bool> changePersonalHashPassword(String id, String hash) async {
     if (!personal) return false;
-    if (!peers.any((e) => e.id == id)) return true;
+    if (!peers.any((e) => e.id == id)) {
+      if (hash.isEmpty) return true;
+      Map<String, dynamic> map = <String, dynamic>{'id': id};
+      try {
+        final loadStr =
+            await bind.mainLoadRecentPeersForAb(filter: jsonEncode([id]));
+        if (loadStr.isNotEmpty) {
+          final decoded = jsonDecode(loadStr);
+          if (decoded is List &&
+              decoded.isNotEmpty &&
+              decoded.first is Map<String, dynamic>) {
+            map = Peer.fromJson(decoded.first as Map<String, dynamic>)
+                .toCustomJson(includingHash: true);
+          }
+        }
+      } catch (_) {}
+      map['id'] = id;
+      map['hash'] = hash;
+      final err = await addPeers([map]);
+      return err == null;
+    }
     return await _setPassword({"id": id, "hash": hash});
   }
 

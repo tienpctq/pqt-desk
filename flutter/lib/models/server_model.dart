@@ -132,6 +132,9 @@ class ServerModel with ChangeNotifier {
 
   WeakReference<FFI> parent;
 
+  bool get _hasPendingApproval => _clients.any((c) => !c.authorized);
+  bool get _shouldShowCm => !hideCm || _hasPendingApproval;
+
   ServerModel(this.parent) {
     _emptyIdShow = translate("Generating ...");
     _serverId = IDTextEditingController(text: _emptyIdShow);
@@ -142,8 +145,8 @@ class ServerModel with ChangeNotifier {
     final approveMode = bind.mainGetOptionSync(key: kOptionApproveMode);
     hideCm = option2bool(
         'allow-hide-cm', bind.mainGetOptionSync(key: 'allow-hide-cm'));
-    if (!(approveMode == 'password' &&
-        verificationMethod == kUsePermanentPassword)) {
+    if (approveMode == 'click' ||
+        verificationMethod == kUseTemporaryPassword) {
       hideCm = false;
     }
 
@@ -174,7 +177,11 @@ class ServerModel with ChangeNotifier {
             }
           } else {
             _zeroClientLengthCounter = 0;
-            if (!hideCm) showCmWindow();
+            if (_shouldShowCm) {
+              showCmWindow();
+            } else {
+              hideCmWindow();
+            }
           }
         }
       }
@@ -238,8 +245,8 @@ class ServerModel with ChangeNotifier {
         await mainGetBoolOption(kOptionAllowNumericOneTimePassword);
     var nextHideCm = option2bool(
         'allow-hide-cm', await bind.mainGetOption(key: 'allow-hide-cm'));
-    if (!(approveMode == 'password' &&
-        verificationMethod == kUsePermanentPassword)) {
+    if (approveMode == 'click' ||
+        verificationMethod == kUseTemporaryPassword) {
       nextHideCm = false;
     }
     if (_approveMode != approveMode) {
@@ -279,9 +286,9 @@ class ServerModel with ChangeNotifier {
     if (hideCm != nextHideCm) {
       hideCm = nextHideCm;
       if (desktopType == DesktopType.cm) {
-        if (hideCm) {
+        if (!_shouldShowCm) {
           await hideCmWindow();
-        } else {
+        } else if (_clients.isNotEmpty) {
           await showCmWindow();
         }
       }
@@ -518,9 +525,9 @@ class ServerModel with ChangeNotifier {
       }
     }
     if (desktopType == DesktopType.cm) {
-      if (_clients.isEmpty) {
+      if (_clients.isEmpty || !_shouldShowCm) {
         hideCmWindow();
-      } else if (!hideCm) {
+      } else {
         showCmWindow();
       }
     }
@@ -564,8 +571,12 @@ class ServerModel with ChangeNotifier {
         _clients.removeAt(index_disconnected);
         tabController.remove(index_disconnected);
       }
-      if (desktopType == DesktopType.cm && !hideCm) {
-        showCmWindow();
+      if (desktopType == DesktopType.cm) {
+        if (_shouldShowCm) {
+          showCmWindow();
+        } else {
+          hideCmWindow();
+        }
       }
       scrollToBottom();
       notifyListeners();
@@ -584,12 +595,12 @@ class ServerModel with ChangeNotifier {
         onTap: () {},
         page: desktop.buildConnectionCard(client)));
     Future.delayed(Duration.zero, () async {
-      if (!hideCm) windowOnTop(null);
+      if (_shouldShowCm) windowOnTop(null);
     });
     // Only do the hidden task when on Desktop.
     if (client.authorized && isDesktop) {
       cmHiddenTimer = Timer(const Duration(seconds: 3), () {
-        if (!hideCm) windowManager.minimize();
+        if (_shouldShowCm) windowManager.minimize();
         cmHiddenTimer = null;
       });
     }
