@@ -202,7 +202,7 @@ class PqtSha256Sink {
 class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = 'PQT Desk';
-  static const String currentVersion = '1.0.5';
+  static const String currentVersion = '1.0.6';
   static const String updateBaseUrl = 'https://update-remote.pctq.id.vn';
   static const String githubRepo = 'tienpctq/pqt-desk';
   static const String defaultRendezvousServer = 'remote.pctq.id.vn:25782';
@@ -977,6 +977,182 @@ class _PqtUpdateSettingsSectionState extends State<PqtUpdateSettingsSection> {
           );
         },
       ),
+    );
+  }
+}
+
+/// Thanh hien thi phien ban & nut Kiem tra cap nhat o goc trai duoi Trang chu.
+class PqtHomeVersionFooter extends StatelessWidget {
+  const PqtHomeVersionFooter({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    if (isWeb) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final mutedColor =
+        theme.textTheme.bodySmall?.color?.withOpacity(0.75) ?? Colors.grey;
+
+    return ValueListenableBuilder<PqtUpdateStatus>(
+      valueListenable: PqtUpdater.status,
+      builder: (context, status, _) {
+        return ValueListenableBuilder<PqtUpdateInfo?>(
+          valueListenable: PqtUpdater.availableUpdate,
+          builder: (context, info, __) {
+            final isChecking = status == PqtUpdateStatus.checking;
+            final hasUpdate = info != null;
+
+            return Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: theme.dividerColor.withOpacity(isDark ? 0.25 : 0.4),
+                    width: 1,
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(16, 8, 12, 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${PqtUpdater.appName} v${PqtUpdater.currentVersion}',
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor,
+                          ),
+                        ),
+                      ),
+                      if (hasUpdate)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: PqtUpdater.brandGold.withOpacity(0.22),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: PqtUpdater.brandGold.withOpacity(0.6),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: Text(
+                            'Mới',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: isDark
+                                  ? PqtUpdater.brandGold
+                                  : PqtUpdater.brandTealDark,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: isChecking
+                            ? null
+                            : () {
+                                if (hasUpdate) {
+                                  PqtUpdater.openAvailableUpdateDialog(context);
+                                } else {
+                                  PqtUpdater.checkForUpdate(
+                                    context,
+                                    silent: false,
+                                  );
+                                }
+                              },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hasUpdate
+                                ? PqtUpdater.brandGold.withOpacity(0.16)
+                                : PqtUpdater.brandTeal.withOpacity(
+                                    isDark ? 0.22 : 0.1,
+                                  ),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: hasUpdate
+                                  ? PqtUpdater.brandGold.withOpacity(0.55)
+                                  : PqtUpdater.brandTealLight.withOpacity(0.45),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              if (isChecking)
+                                const SizedBox(
+                                  width: 12,
+                                  height: 12,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.8,
+                                    color: PqtUpdater.brandTealLight,
+                                  ),
+                                )
+                              else
+                                Icon(
+                                  hasUpdate
+                                      ? Icons.system_update_alt_rounded
+                                      : Icons.refresh_rounded,
+                                  size: 14,
+                                  color: hasUpdate
+                                      ? (isDark
+                                          ? PqtUpdater.brandGold
+                                          : PqtUpdater.brandTealDark)
+                                      : PqtUpdater.brandTealLight,
+                                ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  isChecking
+                                      ? 'Đang kiểm tra...'
+                                      : (hasUpdate
+                                          ? 'Cập nhật v${info.version}'
+                                          : 'Kiểm tra cập nhật'),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: hasUpdate
+                                        ? (isDark
+                                            ? PqtUpdater.brandGold
+                                            : PqtUpdater.brandTealDark)
+                                        : (isDark
+                                            ? const Color(0xFF80CBC4)
+                                            : PqtUpdater.brandTeal),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
