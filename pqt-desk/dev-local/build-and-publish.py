@@ -23,6 +23,13 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
+os.environ.setdefault("PYTHONUTF8", "1")
+os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+
 
 def log(msg: str):
     print(msg, flush=True)
@@ -58,6 +65,8 @@ def get_github_token() -> str:
         ["git", "credential", "fill"],
         input="protocol=https\nhost=github.com\n\n",
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
     )
     if proc.returncode == 0:
@@ -212,7 +221,8 @@ def build_and_pack_windows(
     progress(28, "Đang biên dịch giao diện Flutter Windows Release...")
     log("\n==> [2/5] Bien dich giao dien Flutter Windows Release...")
     t0 = time.time()
-    flutter_cmd = ["flutter.bat", "build", "windows", "--release"]
+    flutter_exe = shutil.which("flutter.bat") or shutil.which("flutter") or "flutter.bat"
+    flutter_cmd = [flutter_exe, "build", "windows", "--release"]
     if (flutter_dir / ".dart_tool" / "package_config.json").exists():
         flutter_cmd.append("--no-pub")
     run_cmd(flutter_cmd, cwd=flutter_dir)
