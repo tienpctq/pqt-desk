@@ -680,6 +680,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     self.cm.show_elevation(show);
                                 }
                                 Data::StartVoiceCall => {
+                                    #[cfg(windows)]
+                                    if crate::pqt_defaults::hide_cm() {
+                                        crate::pqt_defaults::notify_voice_call_active();
+                                    }
                                     self.cm.voice_call_started(self.conn_id);
                                 }
                                 Data::VoiceCallIncoming => {

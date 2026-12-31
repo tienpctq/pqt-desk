@@ -1,5 +1,6 @@
 use hbb_common::config::Config;
 use serde::Deserialize;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const DISPLAY_APP_NAME: &str = "PQT Desk";
 pub const DEFAULT_RENDEZVOUS_SERVER: &str = "remote.pctq.id.vn:25782";
@@ -62,6 +63,31 @@ pub fn should_strip_rendezvous_token(rendezvous_server: &str) -> bool {
 }
 
 pub const OPTION_AUTO_ACCEPT_VOICE_CALL: &str = "allow-auto-accept-voice-call";
+pub const MIC_MUTE_SENTINEL: &str = "__pqt_mic_mute__";
+pub const MIC_UNMUTE_SENTINEL: &str = "__pqt_mic_unmute__";
+
+static CLIENT_VOICE_CALL_MUTED: AtomicBool = AtomicBool::new(false);
+
+pub fn is_client_voice_call_muted() -> bool {
+    CLIENT_VOICE_CALL_MUTED.load(Ordering::Relaxed)
+}
+
+pub fn set_client_voice_call_muted(muted: bool) {
+    CLIENT_VOICE_CALL_MUTED.store(muted, Ordering::Relaxed);
+}
+
+#[cfg(windows)]
+pub fn notify_voice_call_active() {
+    std::thread::spawn(|| {
+        use tauri_winrt_notification::{Duration, Sound, Toast};
+        let _ = Toast::new(Toast::POWERSHELL_APP_ID)
+            .title(DISPLAY_APP_NAME)
+            .text1("Đang đàm thoại 2 chiều (micro đang bật)")
+            .sound(Some(Sound::Default))
+            .duration(Duration::Short)
+            .show();
+    });
+}
 
 pub fn allow_auto_accept_voice_call() -> bool {
     hbb_common::config::option2bool(

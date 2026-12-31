@@ -612,6 +612,9 @@ impl<T: InvokeUiSession> Remote<T> {
             // It's better to distinguish the server side and client side.
             // But it' not necessary for now, because it's not a common case.
             // And it is immediately known when the input device is changed.
+            // Start muted by default in View Camera mode so the controller explicitly
+            // enables their mic before transmitting voice to the remote side.
+            crate::pqt_defaults::set_client_voice_call_muted(self.handler.is_view_camera());
             crate::audio_service::set_voice_call_input_device(get_default_sound_input(), false);
             // Create a channel to receive error or closed message
             let (tx, rx) = std::sync::mpsc::channel();
@@ -639,6 +642,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 client_conn_inner,
                                 false,
                             );
+                            crate::pqt_defaults::set_client_voice_call_muted(false);
                             crate::audio_service::set_voice_call_input_device(None, true);
                             break;
                         }
@@ -647,9 +651,11 @@ impl<T: InvokeUiSession> Remote<T> {
                     match rx_audio_data.try_recv() {
                         Ok((_instant, msg)) => match &msg.union {
                             Some(message::Union::AudioFrame(frame)) => {
-                                let mut msg = Message::new();
-                                msg.set_audio_frame(frame.clone());
-                                tx_audio.send(Data::Message(msg)).ok();
+                                if !crate::pqt_defaults::is_client_voice_call_muted() {
+                                    let mut msg = Message::new();
+                                    msg.set_audio_frame(frame.clone());
+                                    tx_audio.send(Data::Message(msg)).ok();
+                                }
                             }
                             Some(message::Union::Misc(misc)) => {
                                 let mut msg = Message::new();

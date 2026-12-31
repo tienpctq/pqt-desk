@@ -2902,7 +2902,7 @@ class _ChatMenuState extends State<_ChatMenu> {
   }
 }
 
-class _VoiceCallMenu extends StatelessWidget {
+class _VoiceCallMenu extends StatefulWidget {
   final String id;
   final FFI ffi;
   _VoiceCallMenu({
@@ -2912,7 +2912,52 @@ class _VoiceCallMenu extends StatelessWidget {
   }) : super(key: key);
 
   @override
+  State<_VoiceCallMenu> createState() => _VoiceCallMenuState();
+}
+
+class _VoiceCallMenuState extends State<_VoiceCallMenu> {
+  static const String _kMicMuteSentinel = '__pqt_mic_mute__';
+  static const String _kMicUnmuteSentinel = '__pqt_mic_unmute__';
+  final RxBool _micMuted = true.obs;
+  Worker? _statusWorker;
+
+  @override
+  void initState() {
+    super.initState();
+    _micMuted.value = widget.ffi.connType == ConnType.viewCamera;
+    _statusWorker = ever<VoiceCallStatus>(
+      widget.ffi.chatModel.voiceCallStatus,
+      (status) {
+        if (status == VoiceCallStatus.connected &&
+            widget.ffi.connType == ConnType.viewCamera) {
+          _micMuted.value = true;
+          bind.setVoiceCallInputDevice(
+              isCm: false, device: _kMicMuteSentinel);
+        } else {
+          _micMuted.value = widget.ffi.connType == ConnType.viewCamera;
+        }
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _statusWorker?.dispose();
+    super.dispose();
+  }
+
+  void _toggleMic() {
+    final nextMuted = !_micMuted.value;
+    _micMuted.value = nextMuted;
+    bind.setVoiceCallInputDevice(
+      isCm: false,
+      device: nextMuted ? _kMicMuteSentinel : _kMicUnmuteSentinel,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ffi = widget.ffi;
     menuChildrenGetter(_IconSubmenuButtonState state) {
       final audioInput = AudioInput(
         builder: (devices, currentDevice, setDevice) {
@@ -2967,6 +3012,35 @@ class _VoiceCallMenu extends StatelessWidget {
                   )
                 : buildCallWaiting(context);
           case VoiceCallStatus.connected:
+            if (isCamera) {
+              final muted = _micMuted.value;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildCameraVoicePill(
+                    context,
+                    label: muted ? 'Bật mic' : 'Tắt mic',
+                    icon: muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                    color: muted
+                        ? const Color(0xFF475569)
+                        : const Color(0xFF16A34A),
+                    tooltip: muted
+                        ? 'Mic đang tắt — bấm để nói sang máy kia'
+                        : 'Mic đang bật — bấm để tắt tiếng mic',
+                    onPressed: _toggleMic,
+                  ),
+                  const SizedBox(width: 4),
+                  _IconSubmenuButton(
+                    tooltip: 'Chọn micro / Dừng đàm thoại',
+                    svg: 'assets/voice_call.svg',
+                    color: _ToolbarTheme.redColor,
+                    hoverColor: _ToolbarTheme.hoverRedColor,
+                    menuChildrenGetter: menuChildrenGetter,
+                    ffi: ffi,
+                  ),
+                ],
+              );
+            }
             return _IconSubmenuButton(
               tooltip: 'Đang đàm thoại (bấm chọn micro / kết thúc)',
               svg: 'assets/voice_call.svg',
@@ -2982,9 +3056,9 @@ class _VoiceCallMenu extends StatelessWidget {
               return _buildCameraVoicePill(
                 context,
                 label: 'Đàm thoại',
-                icon: Icons.mic_rounded,
+                icon: Icons.mic_off_rounded,
                 color: const Color(0xFF006B61),
-                tooltip: 'Bấm để đàm thoại 2 chiều',
+                tooltip: 'Bấm để nghe âm thanh & đàm thoại (mic mặc định tắt)',
                 onPressed: () =>
                     bind.sessionRequestVoiceCall(sessionId: ffi.sessionId),
               );
@@ -3038,7 +3112,8 @@ class _VoiceCallMenu extends StatelessWidget {
     return _IconMenuButton(
       assetName: "assets/call_wait.svg",
       tooltip: "Waiting",
-      onPressed: () => bind.sessionCloseVoiceCall(sessionId: ffi.sessionId),
+      onPressed: () =>
+          bind.sessionCloseVoiceCall(sessionId: widget.ffi.sessionId),
       color: _ToolbarTheme.redColor,
       hoverColor: _ToolbarTheme.hoverRedColor,
     );

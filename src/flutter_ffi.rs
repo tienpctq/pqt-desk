@@ -2015,6 +2015,10 @@ pub fn set_voice_call_input_device(_is_cm: bool, _device: String) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if _is_cm {
         let _ = crate::ipc::set_config("voice-call-input", _device);
+    } else if _device == crate::pqt_defaults::MIC_MUTE_SENTINEL {
+        crate::pqt_defaults::set_client_voice_call_muted(true);
+    } else if _device == crate::pqt_defaults::MIC_UNMUTE_SENTINEL {
+        crate::pqt_defaults::set_client_voice_call_muted(false);
     } else {
         crate::audio_service::set_voice_call_input_device(Some(_device), true);
     }
