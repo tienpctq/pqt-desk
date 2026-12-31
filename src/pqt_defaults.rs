@@ -49,6 +49,11 @@ pub async fn query_online_states_via_api(ids: &[String]) -> Option<(Vec<String>,
     Some((parsed.onlines, parsed.offlines))
 }
 
+pub fn should_strip_rendezvous_token(rendezvous_server: &str) -> bool {
+    !DEFAULT_RENDEZVOUS_SERVER.is_empty()
+        && rendezvous_server.eq_ignore_ascii_case(DEFAULT_RENDEZVOUS_SERVER)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,5 +64,7 @@ mod tests {
         assert!(!DEFAULT_RELAY_SERVER.is_empty());
         assert!(DEFAULT_API_SERVER.starts_with("https://"));
         assert!(!DEFAULT_PUBLIC_KEY.is_empty());
+        assert!(should_strip_rendezvous_token(DEFAULT_RENDEZVOUS_SERVER));
+        assert!(!should_strip_rendezvous_token("pro.example.com:21116"));
     }
 }

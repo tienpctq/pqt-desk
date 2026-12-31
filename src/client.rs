@@ -842,6 +842,11 @@ impl Client {
             crate::refresh_rendezvous_server();
         }
         log::info!("rendezvous server: {}", rendezvous_server);
+        let token = if crate::pqt_defaults::should_strip_rendezvous_token(&rendezvous_server) {
+            String::new()
+        } else {
+            token
+        };
         let mut socket = socket?;
         let mut my_addr = socket.local_addr();
         let mut signed_id_pk = Vec::new();
@@ -1804,6 +1809,11 @@ impl Client {
         conn_type: ConnType,
         switch_code: &str,
     ) -> ResultType<Stream> {
+        let token = if crate::pqt_defaults::should_strip_rendezvous_token(rendezvous_server) {
+            ""
+        } else {
+            token
+        };
         let mut succeed = false;
         let mut uuid = "".to_owned();
         let mut ipv4 = true;
