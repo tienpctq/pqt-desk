@@ -20,7 +20,7 @@ Thư mục `pqt-desk/` chứa toàn bộ nhận diện thương hiệu, mã ngu�
 5. **Khóa cứng Server Solare:**
    * `RENDEZVOUS_SERVER` = `remote.pctq.id.vn:25782`
    * `RELAY_SERVER` = `remote.pctq.id.vn:26536`
-   * `RS_PUB_KEY` = `KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=`
+   * `RS_PUB_KEY` = `KzLlQCtYht8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=`
 
 ---
 
@@ -40,7 +40,7 @@ Trong repo Fork, vào **Settings → Secrets and variables → Actions → New r
 | :--- | :--- |
 | `RENDEZVOUS_SERVER` | `remote.pctq.id.vn:25782` |
 | `RELAY_SERVER` | `remote.pctq.id.vn:26536` |
-| `RS_PUB_KEY` | `KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=` |
+| `RS_PUB_KEY` | `KzLlQCtYht8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=` |
 
 ### Bước 3: Đưa thư mục `pqt-desk/` vào repo Fork
 *(Bạn có thể cài Git tại https://git-scm.com/download/win hoặc dùng **GitHub Desktop** cho nhanh gọn)*:

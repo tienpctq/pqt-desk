@@ -21,7 +21,7 @@ Tài liệu này tóm tắt toàn bộ kiến trúc, cấu hình và trạng th�
 * **Thông số kết nối (đã thêm vào GitHub Repository Secrets của `tienpctq/pqt-desk`):**
   * `RENDEZVOUS_SERVER` = `remote.pctq.id.vn:25782` (`hbbs`)
   * `RELAY_SERVER` = `remote.pctq.id.vn:26536` (`hbbr`)
-  * `RS_PUB_KEY` = `KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=`
+  * `RS_PUB_KEY` = `KzLlQCtYht8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=`
 
 ---
 

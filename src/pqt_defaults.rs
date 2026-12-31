@@ -5,7 +5,8 @@ pub const DISPLAY_APP_NAME: &str = "PQT Desk";
 pub const DEFAULT_RENDEZVOUS_SERVER: &str = "remote.pctq.id.vn:25782";
 pub const DEFAULT_RELAY_SERVER: &str = "remote.pctq.id.vn:26536";
 pub const DEFAULT_API_SERVER: &str = "https://api-remote.pctq.id.vn";
-pub const DEFAULT_PUBLIC_KEY: &str = "KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=";
+pub const DEFAULT_PUBLIC_KEY: &str = "KzLlQCtYht8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=";
+const LEGACY_TYPO_PUBLIC_KEY: &str = "KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=";
 
 #[derive(Deserialize)]
 struct ApiPeersOnlineResp {
@@ -23,7 +24,12 @@ pub fn ensure_server_defaults() {
         ("key", DEFAULT_PUBLIC_KEY),
     ];
     for (key, value) in pairs {
-        if !value.is_empty() && Config::get_option(key).trim().is_empty() {
+        if value.is_empty() {
+            continue;
+        }
+        let current = Config::get_option(key);
+        let trimmed = current.trim();
+        if trimmed.is_empty() || (key == "key" && trimmed == LEGACY_TYPO_PUBLIC_KEY) {
             Config::set_option(key.to_owned(), value.to_owned());
         }
     }

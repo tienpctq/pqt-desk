@@ -202,13 +202,15 @@ class PqtSha256Sink {
 class PqtUpdater {
   // Cac hang so nay duoc patch tu dong khi build tren GitHub Actions
   static const String appName = 'PQT Desk';
-  static const String currentVersion = '1.0.6';
+  static const String currentVersion = '1.0.8';
   static const String updateBaseUrl = 'https://update-remote.pctq.id.vn';
   static const String githubRepo = 'tienpctq/pqt-desk';
   static const String defaultRendezvousServer = 'remote.pctq.id.vn:25782';
   static const String defaultRelayServer = 'remote.pctq.id.vn:26536';
   static const String defaultApiServer = 'https://api-remote.pctq.id.vn';
   static const String defaultPublicKey =
+      'KzLlQCtYht8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=';
+  static const String _legacyTypoPublicKey =
       'KzLlQCtYHt8S5b+8qiL6ZPxUSvB2YzgkRihckPoU67w=';
 
   static Future<void> ensureDefaultServerConfig() async {
@@ -223,7 +225,8 @@ class PqtUpdater {
       if (entry.value.isEmpty) continue;
       try {
         final current = (await bind.mainGetOption(key: entry.key)).trim();
-        if (current.isEmpty) {
+        if (current.isEmpty ||
+            (entry.key == 'key' && current == _legacyTypoPublicKey)) {
           await bind.mainSetOption(key: entry.key, value: entry.value);
         }
       } catch (_) {}
