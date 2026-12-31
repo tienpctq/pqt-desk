@@ -15,14 +15,14 @@
  *     POST /portal-logout   -> Clear session cookie
  *     GET  /releases.json   -> Full version history JSON (admin session required)
  *
- * Optional Environment Variables (Cloudflare Worker Settings -> Variables):
- *   PORTAL_PASSWORD (default: "0968088099")
+ * Environment Variables (Cloudflare Worker Settings -> Variables and Secrets):
+ *   PORTAL_PASSWORD (Secret — required for Admin Portal login)
  *   GITHUB_REPO     (default: "tienpctq/pqt-desk")
  *   CACHE_TTL_SEC   (default: "300" = 5 minutes)
  */
 
 const DEFAULT_REPO = "tienpctq/pqt-desk";
-const DEFAULT_PORTAL_PASSWORD = String("0968088099");
+const DEFAULT_PORTAL_PASSWORD = "";
 const DEFAULT_CACHE_TTL = 300;
 const SESSION_COOKIE_NAME = "pqt_portal_session";
 const SESSION_TTL_SEC = 7 * 86400; // 7 days
@@ -113,6 +113,12 @@ export default {
 // ============================================================================
 
 async function handlePortalLogin(request, expectedPassword) {
+  if (!expectedPassword) {
+    return jsonResponse(
+      { error: "Chưa cấu hình Secret PORTAL_PASSWORD trên Cloudflare Worker." },
+      503
+    );
+  }
   let body = {};
   try {
     body = await request.json();
@@ -149,6 +155,7 @@ function handlePortalLogout() {
 }
 
 async function verifySessionCookie(request, secret) {
+  if (!secret) return false;
   const cookieHeader = request.headers.get("Cookie") || "";
   const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${SESSION_COOKIE_NAME}=([^;]+)`));
   if (!match || !match[1]) return false;
